@@ -1,6 +1,10 @@
+from decimal import Decimal, InvalidOperation
+from NoiseTrader import NoiseTrader
+import math
 import random
 import heapq
 from collections import deque
+from statistics import variance
 import matplotlib.pyplot as plt
 
 
@@ -13,8 +17,17 @@ class RandomTrader:
         mid = book.mid_price()
         if mid is None:
             mid = 100
-        price = round(random.gauss(mid, 2))
-        quantity = random.randint(1,10)
+        tick_size = float(book.tick_size)
+        lot_size = int(book.lot_size)
+
+        raw_price = random.gauss(mid, 2)
+
+        price = round(raw_price / tick_size) * tick_size
+
+# Avoid floating-point artifacts for common decimal ticks
+        price = round(price, 8)
+
+        quantity = random.randint(1, 10) * lot_size
 
         if r < 0.35:
             action = "limit_buy"
@@ -34,10 +47,10 @@ class RandomTrader:
             book.add_limit_sell(price,quantity, self.trader_id)
 
         elif action == "market_buy":
-            book.market_buy(quantity, self.trader_id)
+            book.market_buy(self.trader_id, quantity)
 
         elif action == "market_sell":
-            book.market_sell(quantity, self.trader_id)
+            book.market_sell(self.trader_id, quantity)
         else:
             if book.order_map:
                 order_id = random.choice(list(book.order_map.keys()))
@@ -60,7 +73,16 @@ class Order:
 
 
 class OrderBook:
-    def __init__(self):
+    def __init__(self,tick_size=1,lot_size=1):
+        self.tick_size = Decimal(str(tick_size))
+        self.lot_size = lot_size
+
+        if self.tick_size<=0:
+             raise ValueError("Tick size must be positive")
+        if not isinstance(lot_size, int) or isinstance(lot_size, bool):
+             raise ValueError("Lot size must be positive")
+        if lot_size <= 0:
+          raise ValueError("Lot size must be positive")
         self.bids = {}
         self.asks = {}
         self.bid_heap = []
@@ -70,7 +92,42 @@ class OrderBook:
         self.traders = {}
         self.order_map = {}
         self.order_history = {}
+        self.reference_price_history = []
 
+    def validate_price(self, price):
+     try:
+        price = Decimal(str(price))
+     except (InvalidOperation, ValueError):
+        raise ValueError("Invalid price")
+
+     if price <= 0:
+        raise ValueError("Price must be positive")
+
+     ticks = price / self.tick_size
+
+     if ticks != ticks.to_integral_value():
+        raise ValueError(
+            f"Price {price} is not a multiple of "
+            f"tick size {self.tick_size}"
+        )
+
+     return True
+
+
+    def validate_quantity(self, quantity):
+     if not isinstance(quantity, int) or isinstance(quantity, bool):
+        raise ValueError("Quantity must be an integer")
+
+     if quantity <= 0:
+        raise ValueError("Quantity must be positive")
+
+     if quantity % self.lot_size != 0:
+        raise ValueError(
+            f"Quantity {quantity} must be a multiple "
+            f"of lot size {self.lot_size}"
+        )
+
+     return True
     
     def validate_order_book(self):
 
@@ -135,6 +192,10 @@ class OrderBook:
 
  
     def add_limit_buy(self, price, quantity, trader_id):
+
+     self.validate_price(price)
+     self.validate_quantity(quantity)
+
 
      requested_quantity = quantity
      filled_quantity = 0
@@ -263,6 +324,9 @@ class OrderBook:
 
 
     def add_limit_sell(self, price, quantity, trader_id):
+
+     self.validate_price(price)
+     self.validate_quantity(quantity)
 
      requested_quantity = quantity
      filled_quantity = 0
@@ -394,6 +458,7 @@ class OrderBook:
     
 
     def market_buy(self, trader_id, quantity):
+     self.validate_quantity(quantity)
      requested_quantity = quantity
      filled_quantity = 0
      total_value = 0
@@ -461,6 +526,7 @@ class OrderBook:
 
 
     def market_sell(self, trader_id, quantity):
+     self.validate_quantity(quantity)
      requested_quantity = quantity
      filled_quantity = 0
      total_value = 0
@@ -666,18 +732,43 @@ class OrderBook:
             return None
         return self.best_ask() - self.best_bid()
 
+    
     def estimate_sigma(self):
-        if len(self.trade_history) < 2:
-            return 0.02
-        prices = [trade["price"] for trade in self.trade_history[-20:]]
-        returns = []
-        for i in range(1, len(prices)):
-            returns.append((prices[i]-prices[i-1])/prices[i-1])
-        if not returns:
-            return 0.02    
-        mean = sum(returns)/len(returns)
-        variance = sum((x-mean)**2 for x in returns)/len(returns)
-        return variance**0.5
+
+     prices = self.reference_price_history[-21:]
+
+     if len(prices) < 3:
+        return 0.01
+
+     returns = []
+
+     for i in range(1, len(prices)):
+
+        previous_price = prices[i - 1]
+        current_price = prices[i]
+
+        if previous_price <= 0:
+            continue
+
+        daily_return = (
+            current_price - previous_price
+        ) / previous_price
+
+        returns.append(daily_return)
+
+     if len(returns) < 2:
+        return 0.01
+
+     mean_return = sum(returns) / len(returns)
+
+     variance = sum(
+        (r - mean_return) ** 2
+        for r in returns
+    ) / (len(returns) - 1)
+
+     return variance ** 0.5
+
+    
 class MarketMaker:
     def __init__(self,trader_id,):
         self.trader_id = trader_id
@@ -688,15 +779,18 @@ class MarketMaker:
         self.realized_pnl = 0
         self.avg_cost = 0
         self.max_inventory = 20
+        self.gamma = 0.1
+        self.k = 1.5
 
     def unrealized_pnl(self,mid_price):
         if self.inventory == 0:
          return 0
         return self.inventory * (mid_price - self.avg_cost)
     
-    def step(self, book):
+    
+    def step(self, book, current_time, terminal_time):
 
-    # Cancel previous quotes
+    # Cancel previous market-maker quotes
      if self.buy_order_id is not None:
         book.cancel_order(self.buy_order_id, self.trader_id)
 
@@ -706,7 +800,7 @@ class MarketMaker:
      self.buy_order_id = None
      self.sell_order_id = None
 
-    # Get external market prices
+    # Get external market prices (excluding our own quotes)
      best_bid = book.best_bid_excluding(self.trader_id)
      best_ask = book.best_ask_excluding(self.trader_id)
 
@@ -717,39 +811,85 @@ class MarketMaker:
      elif best_ask is not None:
         mid = best_ask
      else:
-        mid = 100
+         mid = book.reference_price_history[-1]
 
-    # Calculate reservation price and spread
-     gamma = 0.5
+    # Avellaneda-Stoikov parameters
+     gamma = self.gamma
+     k = self.k
+
+    # Estimate volatility
      sigma_pct = book.estimate_sigma()
      sigma = sigma_pct * mid
-     tau = 1
+ 
+    # Remaining time
+     tau = max(terminal_time - current_time, 0)/terminal_time
 
-     skew = self.inventory * gamma * sigma**2 * tau
+    # A-S reservation price
+     r = mid - self.inventory * gamma * sigma**2 * tau
 
-     max_skew = 0.1 * mid
-     skew = max(-max_skew, min(max_skew, skew))
+    # A-S optimal total spread
+     spread = (
+        gamma * sigma**2 * tau
+        + (2 / gamma) * math.log(1 + gamma / k)
+    )
 
-     r = mid - skew
-     spread = max(1, sigma)
+    # Calculate bid and ask prices around reservation price
+     tick_size = float(book.tick_size)
 
-     buy_price = int(r - spread / 2)
-     sell_price = int(r + spread / 2)
+     raw_buy_price = r - spread / 2
+     raw_sell_price = r + spread / 2
+ 
+     buy_price = round(raw_buy_price / tick_size) * tick_size
+     sell_price = round(raw_sell_price / tick_size) * tick_size
 
-    # Prevent crossing external market
+     buy_price = round(buy_price, 8)
+     sell_price = round(sell_price, 8)
+
+    # Prevent crossing the external market
      if best_ask is not None:
-        buy_price = min(buy_price, best_ask - 1)
+        buy_price = min(buy_price, best_ask - tick_size)
 
      if best_bid is not None:
-        sell_price = max(sell_price, best_bid + 1)
+        sell_price = max(sell_price, best_bid + tick_size)
 
-    # Enforce inventory limits, including outstanding orders
-     buy_capacity = self.max_inventory - self.inventory
-     sell_capacity = self.max_inventory + self.inventory
+    # Calculate outstanding market-maker orders
+     outstanding_buy = sum(
+        order.quantity
+        for order in book.order_map.values()
+        if order.trader_id == self.trader_id
+        and order.side == "BUY"
+    )
 
-     buy_quantity = min(5, max(0, buy_capacity))
-     sell_quantity = min(5, max(0, sell_capacity))
+     outstanding_sell = sum(
+        order.quantity
+        for order in book.order_map.values()
+        if order.trader_id == self.trader_id
+        and order.side == "SELL"
+    )
 
+    # Enforce inventory limits
+     buy_capacity = (
+        self.max_inventory
+        - self.inventory
+        - outstanding_buy
+    )
+
+     sell_capacity = (
+        self.max_inventory
+        + self.inventory
+        - outstanding_sell
+    )
+
+     lot_size = int(book.lot_size)
+     quote_lots = 5
+
+     buy_lots = max(0, int(buy_capacity // lot_size))
+     sell_lots = max(0, int(sell_capacity // lot_size))
+
+     buy_quantity = int(min(quote_lots, buy_lots) * lot_size)
+     sell_quantity = int(min(quote_lots, sell_lots) * lot_size)
+
+    # Place market-maker quotes
      print("MM placing quotes")
 
      if buy_quantity > 0:
@@ -765,11 +905,16 @@ class MarketMaker:
         self.sell_order_id = sell_report["order_id"]
 
      print(
+        f"Time: {current_time}",
         f"Inventory: {self.inventory}",
-        f"Cash: {self.cash}",
+        f"Mid: {mid}",
+        f"Reservation price: {r:.4f}",
+        f"Spread: {spread:.4f}",
+        f"Tau: {tau}",
         f"Bid={buy_price if buy_quantity > 0 else 'OFF'}",
         f"Ask={sell_price if sell_quantity > 0 else 'OFF'}"
     )
+
 
 def update_market_price(current_price): 
       movement = random.choice([-1, 0, 1])
@@ -777,10 +922,16 @@ def update_market_price(current_price):
 
 if __name__ == "__main__":
 
-    book = OrderBook()
+    book = OrderBook(tick_size=0.05, lot_size=10)
 
     mm = MarketMaker("MM")
     book.traders["MM"] = mm
+    # Create noise traders
+    noise_traders = [NoiseTrader("NT1"),NoiseTrader("NT2"),NoiseTrader("NT3"),NoiseTrader("NT4")]
+
+# Register noise traders
+    for trader in noise_traders:
+     book.traders[trader.trader_id] = trader
 
     # External liquidity providers
     book.add_limit_buy(98, 10, "T1")
@@ -791,16 +942,18 @@ if __name__ == "__main__":
 
     print("\nStarting market-making simulation\n")
     market_price = 100
+    book.reference_price_history.append(market_price)
 
 
     # Initial quotes
-    mm.step(book)
+    mm.step(book, current_time=0, terminal_time=100)
 
     # Simulate 100 trading periods
     for t in range(1, 101):
 
         print(f"\n========== TIME STEP {t} ==========")
         market_price = update_market_price(market_price)
+        book.reference_price_history.append(market_price)
         print("Reference market price:", market_price)
         # Cancel previous external quotes
         if external_bid_id is not None:
@@ -817,20 +970,16 @@ if __name__ == "__main__":
         external_ask_id = ask_report["order_id"]
 
         # Alternate between external buying and selling
-        quantity = random.randint(1, 5)
+        # Select a random noise trader
+        trader = random.choice(noise_traders)
 
-        if random.random() < 0.5:
-         print(f"External trader buys {quantity} units")
-         report = book.market_buy("T3", quantity)
-
-        else:
-         print(f"External trader sells {quantity} units")
-         report = book.market_sell("T4", quantity)
+# Submit a random market order
+        report = trader.step(book)
 
         print("Execution:", report)
 
         # Update market maker quotes
-        mm.step(book)
+        mm.step(book, current_time=t, terminal_time=100)
 
         # Current market state
         
@@ -846,7 +995,7 @@ if __name__ == "__main__":
         else:
          mid = None
 
-        unrealized = mm.unrealized_pnl(mid) if mid is not None else 0
+        unrealized = mm.unrealized_pnl(market_price)
         total_pnl = mm.realized_pnl + unrealized
         history.append({
     "time": t,
@@ -856,7 +1005,6 @@ if __name__ == "__main__":
     "realized_pnl": mm.realized_pnl,
     "unrealized_pnl": unrealized,
     "total_pnl": total_pnl, "reference_price": market_price,
-    "inventory": mm.inventory,
 })
 
         print("External Mid:", mid)
@@ -870,7 +1018,7 @@ if __name__ == "__main__":
         print("Inventory:", mm.inventory)
         print("Cash:", mm.cash)
         print("Realized P&L:", mm.realized_pnl)
-        print("Unrealized P&L:", mm.unrealized_pnl(mid) if mid else 0)
+        print("Unrealized P&L:", mm.unrealized_pnl(market_price))
 
 
     print("\n========== SIMULATION SUMMARY ==========")

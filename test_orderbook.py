@@ -160,6 +160,394 @@ class TestOrderBook(unittest.TestCase):
 
      self.assertTrue(self.book.validate_order_book())
 
+    def test_valid_tick_size(self):
+     book = OrderBook(tick_size=0.05, lot_size=10)
+
+     report = book.add_limit_buy(100.05, 20, "T1")
+
+     assert report["status"] == "RESTING"
+
+
+    def test_invalid_tick_size(self):
+     book = OrderBook(tick_size=0.05, lot_size=10)
+
+     try:
+        book.add_limit_buy(100.03, 20, "T1")
+        assert False, "Invalid price should be rejected"
+     except ValueError:
+        pass
+
+
+    def test_valid_lot_size(self):
+     book = OrderBook(tick_size=0.05, lot_size=10)
+
+     report = book.add_limit_buy(100.00, 30, "T1")
+
+     assert report["status"] == "RESTING"
+
+
+    def test_invalid_lot_size(self):
+     book = OrderBook(tick_size=0.05, lot_size=10)
+
+     try:
+        book.add_limit_buy(100.00, 25, "T1")
+        assert False, "Invalid quantity should be rejected"
+     except ValueError:
+        pass
+
+
+    def test_market_order_lot_size(self):
+     book = OrderBook(tick_size=0.05, lot_size=10)
+
+     try:
+        book.market_buy("T1", 15)
+        assert False, "Invalid market quantity should be rejected"
+     except ValueError:
+        pass
+
+    def test_market_maker_accounting_through_matching(self):
+     from OrderBook import MarketMaker
+
+     mm = MarketMaker("MM")
+     self.book.traders["MM"] = mm
+
+    # MM places a sell order at 100
+     self.book.add_limit_sell(100, 10, "MM")
+
+    # External trader buys 10 units
+     report = self.book.add_limit_buy(100, 10, "T1")
+
+     self.assertEqual(report["status"], "FILLED")
+     self.assertEqual(mm.inventory, -10)
+     self.assertEqual(mm.cash, 1000)
+     self.assertEqual(mm.avg_cost, 100)
+     self.assertEqual(mm.realized_pnl, 0)
+
+    # External trader sells 10 units back to MM at 90
+ # External trader places a sell order at 90
+     self.book.add_limit_sell(90, 10, "T1")
+
+# MM buys back 10 units at 90
+     report = self.book.add_limit_buy(90, 10, "MM")
+
+     self.assertEqual(report["status"], "FILLED")
+     self.assertEqual(mm.inventory, 0)
+     self.assertEqual(mm.cash, 100)
+     self.assertEqual(mm.realized_pnl, 100)
+
+     self.assertTrue(self.book.validate_order_book())
+
+
+    def test_market_maker_inventory_quote_sizing(self):
+     from OrderBook import MarketMaker
+
+     mm = MarketMaker("MM")
+     self.book.traders["MM"] = mm
+
+    # Test at zero inventory
+     mm.inventory = 0
+     buy_capacity = mm.max_inventory - mm.inventory
+     sell_capacity = mm.max_inventory + mm.inventory
+
+     self.assertEqual(buy_capacity, 20)
+     self.assertEqual(sell_capacity, 20)
+
+    # Test at maximum long inventory
+     mm.inventory = 20
+     buy_capacity = mm.max_inventory - mm.inventory
+     sell_capacity = mm.max_inventory + mm.inventory
+
+     self.assertEqual(buy_capacity, 0)
+     self.assertEqual(sell_capacity, 40)
+
+    # Test at maximum short inventory
+     mm.inventory = -20
+     buy_capacity = mm.max_inventory - mm.inventory
+     sell_capacity = mm.max_inventory + mm.inventory
+
+     self.assertEqual(buy_capacity, 40)
+     self.assertEqual(sell_capacity, 0)
+
+    print("Market maker inventory quote sizing passed!")
+
+
+    def test_market_maker_actual_quote_quantities(self):
+     from OrderBook import MarketMaker
+
+     book = OrderBook(tick_size=0.05, lot_size=10)
+     mm = MarketMaker("MM")
+     book.traders["MM"] = mm
+
+    # Provide external liquidity to establish a mid-price
+     book.add_limit_buy(98, 10, "T1")
+     book.add_limit_sell(102, 10, "T2")
+
+    # Start with inventory of +10
+     mm.inventory = 10
+
+    # Generate market-making quotes
+     mm.step(book, current_time=0, terminal_time=100)
+
+    # Inspect actual outstanding MM orders
+     buy_quantity = sum(
+        order.quantity
+        for order in book.order_map.values()
+        if order.trader_id == "MM" and order.side == "BUY"
+    )
+
+     sell_quantity = sum(
+        order.quantity
+        for order in book.order_map.values()
+        if order.trader_id == "MM" and order.side == "SELL"
+    )
+
+     self.assertLessEqual(buy_quantity, 10)
+     self.assertLessEqual(sell_quantity, 30)
+
+     self.assertTrue(book.validate_order_book())
+
+     print("Actual market-maker quote quantities passed!")
+
+
+    def test_market_maker_inventory_boundaries(self):
+     from OrderBook import MarketMaker
+
+     book = OrderBook(tick_size=0.05, lot_size=10)
+     mm = MarketMaker("MM")
+     book.traders["MM"] = mm
+
+    # External liquidity
+     book.add_limit_buy(98, 10, "T1")
+     book.add_limit_sell(102, 10, "T2")
+
+    # Test maximum long inventory
+     mm.inventory = 20
+     mm.step(book, current_time=0, terminal_time=100)
+
+     buy_quantity = sum(
+        order.quantity
+        for order in book.order_map.values()
+        if order.trader_id == "MM" and order.side == "BUY"
+    )
+
+     sell_quantity = sum(
+        order.quantity
+        for order in book.order_map.values()
+        if order.trader_id == "MM" and order.side == "SELL"
+    )
+
+     self.assertEqual(buy_quantity, 0)
+     self.assertLessEqual(sell_quantity, 40)
+
+    # Test maximum short inventory
+     mm.inventory = -20
+     mm.step(book, current_time=1, terminal_time=100)
+
+     buy_quantity = sum(
+        order.quantity
+        for order in book.order_map.values()
+        if order.trader_id == "MM" and order.side == "BUY"
+    )
+
+     sell_quantity = sum(
+        order.quantity
+        for order in book.order_map.values()
+        if order.trader_id == "MM" and order.side == "SELL"
+    )
+
+     self.assertLessEqual(buy_quantity, 40)
+     self.assertEqual(sell_quantity, 0)
+ 
+     self.assertTrue(book.validate_order_book())
+
+     print("Market maker inventory boundary tests passed!")
+
+
+    def test_market_maker_inventory_after_execution(self):
+     from OrderBook import MarketMaker
+
+     book = OrderBook(tick_size=0.05, lot_size=10)
+     mm = MarketMaker("MM")
+     book.traders["MM"] = mm
+
+    # External market
+     book.add_limit_buy(98, 10, "T1")
+     book.add_limit_sell(102, 10, "T2")
+
+    # Start at inventory +10
+     mm.inventory = 10
+
+    # Generate quotes
+     mm.step(book, current_time=0, terminal_time=100)
+
+    # Find the actual MM buy order
+     buy_orders = [
+        order for order in book.order_map.values()
+        if order.trader_id == "MM" and order.side == "BUY"
+    ]
+
+     self.assertTrue(buy_orders)
+
+     buy_order = buy_orders[0]
+
+    # An external trader sells into the MM's bid
+     report = book.add_limit_sell(
+        buy_order.price,
+        10,
+        "T3"
+    )
+
+     self.assertEqual(report["filled_quantity"], 10)
+     self.assertEqual(mm.inventory, 20)
+     self.assertLessEqual(abs(mm.inventory), mm.max_inventory)
+
+     self.assertTrue(book.validate_order_book())
+
+    print("Market maker execution inventory test passed!")
+
+
+    def test_market_maker_short_inventory_after_execution(self):
+     from OrderBook import MarketMaker
+ 
+     book = OrderBook(tick_size=0.05, lot_size=10)
+     mm = MarketMaker("MM")
+     book.traders["MM"] = mm
+
+    # External market
+     book.add_limit_buy(98, 10, "T1")
+     book.add_limit_sell(102, 10, "T2")
+
+    # Start at inventory -10
+     mm.inventory = -10
+
+    # Generate quotes
+     mm.step(book, current_time=0, terminal_time=100)
+
+    # Find the actual MM sell order
+     sell_orders = [
+        order for order in book.order_map.values()
+        if order.trader_id == "MM" and order.side == "SELL"
+    ]
+
+     self.assertTrue(sell_orders)
+
+     sell_order = sell_orders[0]
+
+    # An external trader buys into the MM's ask
+     report = book.add_limit_buy(
+        sell_order.price,
+        10,
+        "T3"
+    )
+
+     self.assertEqual(report["filled_quantity"], 10)
+     self.assertEqual(mm.inventory, -20)
+     self.assertLessEqual(abs(mm.inventory), mm.max_inventory)
+
+     self.assertTrue(book.validate_order_book())
+
+     print("Market maker short-side execution test passed!")
+
+
+    def test_market_maker_both_sides_execution(self):
+     from OrderBook import MarketMaker
+
+     book = OrderBook(tick_size=0.05, lot_size=10)
+     mm = MarketMaker("MM")
+     book.traders["MM"] = mm
+
+    # External liquidity
+     book.add_limit_buy(98, 10, "T1")
+     book.add_limit_sell(102, 10, "T2")
+
+    # Start at zero inventory
+     mm.step(book, current_time=0, terminal_time=100)
+
+     buy_orders = [
+        order for order in book.order_map.values()
+        if order.trader_id == "MM" and order.side == "BUY"
+    ]
+
+     sell_orders = [
+        order for order in book.order_map.values()
+        if order.trader_id == "MM" and order.side == "SELL"
+    ]
+
+     self.assertTrue(buy_orders)
+     self.assertTrue(sell_orders)
+
+     buy_price = buy_orders[0].price
+     sell_price = sell_orders[0].price
+
+    # Execute the MM bid
+     book.add_limit_sell(buy_price, 10, "T3")
+     self.assertEqual(mm.inventory, 10)
+
+    # Execute the MM ask
+     book.add_limit_buy(sell_price, 10, "T4")
+     self.assertEqual(mm.inventory, 0)
+ 
+     self.assertLessEqual(abs(mm.inventory), mm.max_inventory)
+     self.assertTrue(book.validate_order_book())
+
+     print("Both-side market maker execution test passed!")
+
+
+    def test_market_maker_stale_quote_inventory_safety(self):
+     from OrderBook import MarketMaker
+
+    # Test both possible execution sequences
+     for first_side in ("BUY", "SELL"):
+        book = OrderBook(tick_size=0.05, lot_size=10)
+        mm = MarketMaker("MM")
+        book.traders["MM"] = mm
+
+        book.add_limit_buy(98, 10, "T1")
+        book.add_limit_sell(102, 10, "T2")
+
+        # Start with inventory +10
+        mm.inventory = 10
+        mm.step(book, current_time=0, terminal_time=100)
+
+        buy_orders = [
+            o for o in book.order_map.values()
+            if o.trader_id == "MM" and o.side == "BUY"
+        ]
+
+        sell_orders = [
+            o for o in book.order_map.values()
+            if o.trader_id == "MM" and o.side == "SELL"
+        ]
+
+        self.assertTrue(buy_orders)
+        self.assertTrue(sell_orders)
+
+        buy_order = buy_orders[0]
+        sell_order = sell_orders[0]
+
+        if first_side == "BUY":
+            # Buy 10 first: inventory +10 -> +20
+            book.add_limit_sell(buy_order.price, 10, "T3")
+            self.assertEqual(mm.inventory, 20)
+
+            # Execute the previously resting sell quote
+            book.add_limit_buy(sell_order.price, 30, "T4")
+
+        else:
+            # Sell 30 first: inventory +10 -> -20
+            book.add_limit_buy(sell_order.price, 30, "T3")
+            self.assertEqual(mm.inventory, -20)
+
+            # Execute the previously resting buy quote
+            book.add_limit_sell(buy_order.price, 10, "T4")
+
+        self.assertEqual(mm.inventory, -10)
+        self.assertLessEqual(abs(mm.inventory), mm.max_inventory)
+        self.assertTrue(book.validate_order_book())
+
+    print("Stale quote inventory safety tests passed!")
+
+
 if __name__ == "__main__":
     unittest.main()
 
