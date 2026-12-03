@@ -1,5 +1,6 @@
 from decimal import Decimal, InvalidOperation
 from NoiseTrader import NoiseTrader
+from InformedTrader import InformedTrader
 import math
 import random
 import heapq
@@ -845,13 +846,19 @@ class MarketMaker:
      buy_price = round(buy_price, 8)
      sell_price = round(sell_price, 8)
 
+     buy_price = round(round(buy_price / tick_size) * tick_size, 8)
+     sell_price = round(round(sell_price / tick_size) * tick_size, 8)
+
     # Prevent crossing the external market
      if best_ask is not None:
         buy_price = min(buy_price, best_ask - tick_size)
-
+        
      if best_bid is not None:
         sell_price = max(sell_price, best_bid + tick_size)
-
+        
+     # Final tick-size normalization
+     buy_price = round(round(buy_price / tick_size) * tick_size, 8)
+     sell_price = round(round(sell_price / tick_size) * tick_size, 8)
     # Calculate outstanding market-maker orders
      outstanding_buy = sum(
         order.quantity
@@ -916,9 +923,31 @@ class MarketMaker:
     )
 
 
-def update_market_price(current_price): 
-      movement = random.choice([-1, 0, 1])
-      return current_price + movement
+def update_market_price(current_price, net_order_flow):
+    impact_factor = 0.02
+    movement = impact_factor * net_order_flow
+    noise = random.choice([-0.5, 0, 0.5])
+    new_price = current_price + movement + noise
+    tick_size = 0.05
+    new_price = round(new_price / tick_size) * tick_size
+    return new_price
+
+def update_fair_value(fair_value):
+    change = random.choice([-0.5, 0, 0.5])
+    return fair_value + change
+
+def calculate_net_order_flow(reports):
+    net_flow = 0
+    for trader_id, report, action in reports:
+        if report is None:
+            continue
+        filled = report["filled_quantity"]
+        if action == "MARKET_BUY":
+            net_flow += filled
+        elif action == "MARKET_SELL":
+            net_flow -= filled
+
+    return net_flow
 
 if __name__ == "__main__":
 
@@ -927,12 +956,15 @@ if __name__ == "__main__":
     mm = MarketMaker("MM")
     book.traders["MM"] = mm
     # Create noise traders
-    noise_traders = [NoiseTrader("NT1"),NoiseTrader("NT2"),NoiseTrader("NT3"),NoiseTrader("NT4")]
+    noise_traders = [NoiseTrader("NT1", "passive"),NoiseTrader("NT2","aggressive"),NoiseTrader("NT3","random"),NoiseTrader("NT4","random")]
+
 
 # Register noise traders
     for trader in noise_traders:
      book.traders[trader.trader_id] = trader
 
+    informed_trader = InformedTrader("IT1", threshold=0.5)
+    book.traders[informed_trader.trader_id] = informed_trader
     # External liquidity providers
     book.add_limit_buy(98, 10, "T1")
     book.add_limit_sell(102, 10, "T2")
@@ -942,6 +974,7 @@ if __name__ == "__main__":
 
     print("\nStarting market-making simulation\n")
     market_price = 100
+    fair_value = 100.0
     book.reference_price_history.append(market_price)
 
 
@@ -950,11 +983,12 @@ if __name__ == "__main__":
 
     # Simulate 100 trading periods
     for t in range(1, 101):
-
+        start_trade_index = len(book.trade_history)
         print(f"\n========== TIME STEP {t} ==========")
-        market_price = update_market_price(market_price)
-        book.reference_price_history.append(market_price)
+
         print("Reference market price:", market_price)
+        fair_value = update_fair_value(fair_value)
+        print("Fundamental fair value:", fair_value)
         # Cancel previous external quotes
         if external_bid_id is not None:
          book.cancel_order(external_bid_id, "T1")
@@ -963,8 +997,11 @@ if __name__ == "__main__":
          book.cancel_order(external_ask_id, "T2")
 
 # Add fresh external quotes around the new market price
-        bid_report = book.add_limit_buy(market_price - 2, 10, "T1")
-        ask_report = book.add_limit_sell(market_price + 2, 10, "T2")
+        tick_size = 0.05
+        bid_price = round(round((market_price - 2) / tick_size) * tick_size, 8)
+        ask_price = round(round((market_price + 2) / tick_size) * tick_size, 8)
+        bid_report = book.add_limit_buy(bid_price, 10, "T1")
+        ask_report = book.add_limit_sell(ask_price, 10, "T2")
 
         external_bid_id = bid_report["order_id"]
         external_ask_id = ask_report["order_id"]
@@ -975,8 +1012,19 @@ if __name__ == "__main__":
 
 # Submit a random market order
         report = trader.step(book)
+        it_report = informed_trader.step(book, fair_value)
+        if it_report is not None:
+         print("IT1 execution:", it_report)
+         print("IT1 inventory:", informed_trader.inventory)
 
         print("Execution:", report)
+
+        reports = [ (trader.trader_id, report, trader.last_action),   (informed_trader.trader_id, it_report, informed_trader.last_action)]
+        net_order_flow = calculate_net_order_flow(reports)
+        market_price = update_market_price(market_price, net_order_flow)
+        book.reference_price_history.append(market_price)
+        print("Net order flow:", net_order_flow)
+        print("Updated reference market price:", market_price)
 
         # Update market maker quotes
         mm.step(book, current_time=t, terminal_time=100)
