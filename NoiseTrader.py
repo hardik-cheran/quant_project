@@ -4,29 +4,38 @@ import random
 
 class NoiseTrader:
 
-    def __init__(self, trader_id, personality="random"):
+    def __init__(self, trader_id, personality="random",seed = 42):
         self.trader_id = trader_id
         self.inventory = 0
         self.cash = 0
         self.active_orders = []
         self.personality = personality
+        self.rng = random.Random(seed)
 
-    def cancel_random_order(self, book):
+    def cancel_random_order(self, book, selection_draw=None):
      if not self.active_orders:
         return False
-     order_id = random.choice(self.active_orders)
+     if selection_draw is not None:
+        index = min(int(selection_draw * len(self.active_orders)),len(self.active_orders) - 1)
+        order_id = self.active_orders[index]
+     else:
+      order_id = self.rng.choice(self.active_orders)
      success = book.cancel_order(order_id, self.trader_id)
      if success:
         print(f"{self.trader_id} cancels order {order_id}")
         self.active_orders.remove(order_id)
      return success
 
-    def reprice_random_order(self, book):
+    def reprice_random_order(self, book, selection_draw=None):
 
      if not self.active_orders:
         return False
 
-     order_id = random.choice(self.active_orders)
+     if selection_draw is not None:
+        index = min(int(selection_draw * len(self.active_orders)),len(self.active_orders) - 1)
+        order_id = self.active_orders[index]
+     else:
+      order_id = self.rng.choice(self.active_orders)
 
      order = book.order_map.get(order_id)
 
@@ -136,13 +145,19 @@ class NoiseTrader:
 
      return price
     
-    def step(self, book):
+    def step(self, book, event=None):
      self.last_action = None
      
      self.clean_active_orders(book)
 
      if self.active_orders:
-      probability = random.random()
+      if event is not None:
+       probability = event["maintenance_draw"]
+       selection_draw = event["maintenance_order_draw"]
+
+      else:
+       probability = self.rng.random()
+       selection_draw = (event["maintenance_order_draw"] if event is not None else None)
 
       if probability < 0.1:
         self.reprice_random_order(book)
@@ -150,9 +165,13 @@ class NoiseTrader:
       elif probability < 0.3:
         self.cancel_random_order(book)
 
-     quantity = random.randint(1, 5) * int(book.lot_size)
+     if event is not None:
+        quantity = event["quantity"]
+        action = event["action"]
+     else:
+      quantity = self.rng.randint(1, 5) * int(book.lot_size)
 
-     action = random.choice([
+      action = self.rng.choice([
         "MARKET_BUY",
         "MARKET_SELL",
         "LIMIT_BUY",

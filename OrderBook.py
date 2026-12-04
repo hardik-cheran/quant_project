@@ -1,6 +1,7 @@
 from decimal import Decimal, InvalidOperation
 from NoiseTrader import NoiseTrader
 from InformedTrader import InformedTrader
+from FixedSpreadMarketMaker import FixedSpreadMarketMaker
 import math
 import random
 import heapq
@@ -8,27 +9,28 @@ from collections import deque
 from statistics import variance
 import matplotlib.pyplot as plt
 
-
+random.seed(42)  #for reproducibility
 class RandomTrader:
-    def __init__(self, trader_id):
+    def __init__(self, trader_id, seed=42):
         self.trader_id = trader_id
+        self.rng = random.Random(seed)
 
     def step(self, book):
-        r = random.random()
+        r = self.rng.random()
         mid = book.mid_price()
         if mid is None:
             mid = 100
         tick_size = float(book.tick_size)
         lot_size = int(book.lot_size)
 
-        raw_price = random.gauss(mid, 2)
+        raw_price = self.rng.gauss(mid, 2)
 
         price = round(raw_price / tick_size) * tick_size
 
 # Avoid floating-point artifacts for common decimal ticks
         price = round(price, 8)
 
-        quantity = random.randint(1, 10) * lot_size
+        quantity = self.rng.randint(1, 10) * lot_size
 
         if r < 0.35:
             action = "limit_buy"
@@ -54,7 +56,7 @@ class RandomTrader:
             book.market_sell(self.trader_id, quantity)
         else:
             if book.order_map:
-                order_id = random.choice(list(book.order_map.keys()))
+                order_id = self.rng.choice(list(book.order_map.keys()))
                 book.cancel_order(order_id,self.trader_id)
 
 class Order:
@@ -629,8 +631,8 @@ class OrderBook:
 
      if buyer is not None:
 
-        if isinstance(buyer, MarketMaker):
-            self.apply_fill(buyer, quantity, price)
+        if hasattr(buyer, "avg_cost") and hasattr(buyer, "realized_pnl"):
+         self.apply_fill(buyer, quantity, price)
 
         elif hasattr(buyer, "inventory"):
             buyer.inventory += quantity
@@ -640,8 +642,8 @@ class OrderBook:
 
      if seller is not None:
 
-        if isinstance(seller, MarketMaker):
-            self.apply_fill(seller, -quantity, price)
+        if hasattr(seller, "avg_cost") and hasattr(seller, "realized_pnl"):
+         self.apply_fill(seller, -quantity, price)
 
         elif hasattr(seller, "inventory"):
             seller.inventory -= quantity
@@ -751,11 +753,11 @@ class OrderBook:
         if previous_price <= 0:
             continue
 
-        daily_return = (
+        price_return = (
             current_price - previous_price
         ) / previous_price
 
-        returns.append(daily_return)
+        returns.append(price_return)
 
      if len(returns) < 2:
         return 0.01
@@ -790,6 +792,9 @@ class MarketMaker:
     
     
     def step(self, book, current_time, terminal_time):
+
+     if terminal_time <= 0:
+        raise ValueError("terminal_time must be positive")
 
     # Cancel previous market-maker quotes
      if self.buy_order_id is not None:
@@ -849,12 +854,12 @@ class MarketMaker:
      buy_price = round(round(buy_price / tick_size) * tick_size, 8)
      sell_price = round(round(sell_price / tick_size) * tick_size, 8)
 
-    # Prevent crossing the external market
+
      if best_ask is not None:
-        buy_price = min(buy_price, best_ask - tick_size)
-        
+      buy_price = min(buy_price, best_ask - tick_size)
+
      if best_bid is not None:
-        sell_price = max(sell_price, best_bid + tick_size)
+      sell_price = max(sell_price, best_bid + tick_size)
         
      # Final tick-size normalization
      buy_price = round(round(buy_price / tick_size) * tick_size, 8)
@@ -922,18 +927,21 @@ class MarketMaker:
         f"Ask={sell_price if sell_quantity > 0 else 'OFF'}"
     )
 
-
-def update_market_price(current_price, net_order_flow):
+def update_market_price(current_price, net_order_flow, market_rng = None, noise = None):
     impact_factor = 0.02
     movement = impact_factor * net_order_flow
-    noise = random.choice([-0.5, 0, 0.5])
+    if noise is None:
+        noise = market_rng.choice([-0.5, 0, 0.5])
+
     new_price = current_price + movement + noise
     tick_size = 0.05
     new_price = round(new_price / tick_size) * tick_size
+
     return new_price
 
-def update_fair_value(fair_value):
-    change = random.choice([-0.5, 0, 0.5])
+def update_fair_value(fair_value, market_rng=None, change = None):
+    if change is None:
+        change = market_rng.choice([-0.5, 0, 0.5])
     return fair_value + change
 
 def calculate_net_order_flow(reports):
@@ -942,21 +950,183 @@ def calculate_net_order_flow(reports):
         if report is None:
             continue
         filled = report["filled_quantity"]
-        if action == "MARKET_BUY":
+        if action in ("MARKET_BUY","LIMIT_BUY"):
             net_flow += filled
-        elif action == "MARKET_SELL":
+        elif action in ("MARKET_SELL","LIMIT_SELL"):
             net_flow -= filled
 
     return net_flow
 
-if __name__ == "__main__":
+def run_fixed_spread_simulation(scenario):
+
+    print("\nStarting Fixed-Spread Market-Making Simulation\n")
+
+    # Create a fresh order book
+    book = OrderBook(tick_size=0.05, lot_size=10)
+
+    # Create fixed-spread market maker
+    fixed_mm = FixedSpreadMarketMaker("FIXED_MM")
+    book.traders["FIXED_MM"] = fixed_mm
+
+    # Create noise traders
+    noise_traders = [
+        NoiseTrader("NT1", "passive",seed=101),
+        NoiseTrader("NT2", "aggressive",seed=102),
+        NoiseTrader("NT3", "random",seed=103),
+        NoiseTrader("NT4", "random",seed=104)
+    ]
+
+    for trader in noise_traders:
+        book.traders[trader.trader_id] = trader
+
+    # Create informed trader
+    informed_trader = InformedTrader("IT1", threshold=0.5)
+    book.traders[informed_trader.trader_id] = informed_trader
+
+    # Initial external liquidity
+    book.add_limit_buy(98, 10, "T1")
+    book.add_limit_sell(102, 10, "T2")
+
+    # Initialize simulation variables
+    history = []
+    external_bid_id = None
+    external_ask_id = None
+
+    market_price = 100
+    fair_value = 100.0
+
+    book.reference_price_history.append(market_price)
+
+    # Initial market-maker quotes
+    fixed_mm.step(book)
+
+    # Simulate 100 trading periods
+    for t in range(1, 101):
+
+     print(f"\n========== TIME STEP {t} ==========")
+     print("Reference market price:", market_price)
+    # Update fundamental fair value
+     event = scenario[t-1]
+     fair_value = update_fair_value(fair_value, change=event["fair_value_change"])
+     print("Fundamental fair value:", fair_value)
+    # Cancel previous external quotes
+     if external_bid_id is not None:
+        book.cancel_order(external_bid_id, "T1")
+     if external_ask_id is not None:
+        book.cancel_order(external_ask_id, "T2")
+    # Add fresh external liquidity
+     tick_size = 0.05
+
+     bid_price = round(
+        round((market_price - 2) / tick_size) * tick_size, 8
+    )
+
+     ask_price = round(
+        round((market_price + 2) / tick_size) * tick_size, 8
+    )
+
+     bid_report = book.add_limit_buy(bid_price, 10, "T1")
+     ask_report = book.add_limit_sell(ask_price, 10, "T2")
+
+     external_bid_id = bid_report["order_id"]
+     external_ask_id = ask_report["order_id"]
+
+    # Select a random noise trader
+     trader = noise_traders[event["trader_index"]]
+
+     report = trader.step(book,event)
+
+    # Informed trader acts
+     it_report = informed_trader.step(book, fair_value)
+
+    # Calculate net order flow
+     reports = [
+        (trader.trader_id, report, trader.last_action),
+        (informed_trader.trader_id, it_report,
+         informed_trader.last_action)
+    ]
+
+     net_order_flow = calculate_net_order_flow(reports)
+
+     market_price = update_market_price(
+        market_price, net_order_flow, noise=event["market_noise"]
+    )
+
+     book.reference_price_history.append(market_price)
+
+     print("Net order flow:", net_order_flow)
+     print("Updated reference market price:", market_price)
+
+    # Update fixed-spread market maker
+     fixed_mm.step(book)
+
+    # Calculate external midpoint
+     external_bid = book.best_bid_excluding("FIXED_MM")
+     external_ask = book.best_ask_excluding("FIXED_MM")
+
+     if external_bid is not None and external_ask is not None:
+        mid = (external_bid + external_ask) / 2
+     elif external_bid is not None:
+        mid = external_bid
+     elif external_ask is not None:
+        mid = external_ask
+     else:
+        mid = None
+
+    # Calculate P&L
+     mark_price = mid if mid is not None else market_price
+
+     unrealized = fixed_mm.unrealized_pnl(mark_price)
+
+     total_pnl = fixed_mm.realized_pnl + unrealized
+
+     history.append({
+        "time": t,
+        "inventory": fixed_mm.inventory,
+        "cash": fixed_mm.cash,
+        "mid_price": mid,
+        "realized_pnl": fixed_mm.realized_pnl,
+        "unrealized_pnl": unrealized,
+        "total_pnl": total_pnl,
+        "reference_price": market_price
+    })
+
+     print("Fixed MM P&L:", total_pnl)
+
+     # Extract P&L history
+    pnl_values = [item["total_pnl"] for item in history]
+
+# Calculate maximum drawdown
+    peak = pnl_values[0]
+    max_drawdown = 0
+
+    for pnl in pnl_values:
+      peak = max(peak, pnl)
+      drawdown = peak - pnl
+      max_drawdown = max(max_drawdown, drawdown)
+
+# Print summary
+    print("\n========== FIXED-SPREAD SIMULATION SUMMARY ==========")
+
+    print("Final P&L:", pnl_values[-1])
+
+    print("Maximum inventory:", max(abs(item["inventory"]) for item in history))
+
+    print("Minimum P&L:", min(pnl_values))
+    print("Maximum P&L:", max(pnl_values))
+    print("Maximum P&L Drawdown:", max_drawdown)
+    return {"final_pnl": pnl_values[-1],"max_inventory": max(abs(item["inventory"]) for item in history),"min_pnl": min(pnl_values),"max_pnl": max(pnl_values), "max_drawdown": max_drawdown}
+
+def run_avellaneda_stoikov_simulation(scenario):
+
+    print("\nStarting Avellaneda-Stoikov Market-Making Simulation\n")
 
     book = OrderBook(tick_size=0.05, lot_size=10)
 
     mm = MarketMaker("MM")
     book.traders["MM"] = mm
     # Create noise traders
-    noise_traders = [NoiseTrader("NT1", "passive"),NoiseTrader("NT2","aggressive"),NoiseTrader("NT3","random"),NoiseTrader("NT4","random")]
+    noise_traders = [NoiseTrader("NT1", "passive",seed=101),NoiseTrader("NT2","aggressive",seed=102),NoiseTrader("NT3","random",seed=103),NoiseTrader("NT4","random",seed=104)]
 
 
 # Register noise traders
@@ -987,7 +1157,8 @@ if __name__ == "__main__":
         print(f"\n========== TIME STEP {t} ==========")
 
         print("Reference market price:", market_price)
-        fair_value = update_fair_value(fair_value)
+        event = scenario[t-1]
+        fair_value = update_fair_value(fair_value, change = event["fair_value_change"])
         print("Fundamental fair value:", fair_value)
         # Cancel previous external quotes
         if external_bid_id is not None:
@@ -1008,10 +1179,10 @@ if __name__ == "__main__":
 
         # Alternate between external buying and selling
         # Select a random noise trader
-        trader = random.choice(noise_traders)
+        trader = noise_traders[event["trader_index"]]
 
 # Submit a random market order
-        report = trader.step(book)
+        report = trader.step(book,event)
         it_report = informed_trader.step(book, fair_value)
         if it_report is not None:
          print("IT1 execution:", it_report)
@@ -1021,7 +1192,7 @@ if __name__ == "__main__":
 
         reports = [ (trader.trader_id, report, trader.last_action),   (informed_trader.trader_id, it_report, informed_trader.last_action)]
         net_order_flow = calculate_net_order_flow(reports)
-        market_price = update_market_price(market_price, net_order_flow)
+        market_price = update_market_price(market_price, net_order_flow, noise = event["market_noise"])
         book.reference_price_history.append(market_price)
         print("Net order flow:", net_order_flow)
         print("Updated reference market price:", market_price)
@@ -1043,7 +1214,8 @@ if __name__ == "__main__":
         else:
          mid = None
 
-        unrealized = mm.unrealized_pnl(market_price)
+        mark_price = mid if mid is not None else market_price
+        unrealized = mm.unrealized_pnl(mark_price)
         total_pnl = mm.realized_pnl + unrealized
         history.append({
     "time": t,
@@ -1066,7 +1238,7 @@ if __name__ == "__main__":
         print("Inventory:", mm.inventory)
         print("Cash:", mm.cash)
         print("Realized P&L:", mm.realized_pnl)
-        print("Unrealized P&L:", mm.unrealized_pnl(market_price))
+        print("Unrealized P&L:", mm.unrealized_pnl(mark_price))
 
 
     print("\n========== SIMULATION SUMMARY ==========")
@@ -1075,6 +1247,7 @@ if __name__ == "__main__":
     print("Maximum inventory:", max(abs(x["inventory"]) for x in history))
     print("Minimum P&L:", min(x["total_pnl"] for x in history))
     print("Maximum P&L:", max(x["total_pnl"] for x in history))
+    
 
     print("\n========== PRICE AND INVENTORY HISTORY ==========")
 
@@ -1085,4 +1258,119 @@ if __name__ == "__main__":
         "Inventory:", row["inventory"],
         "P&L:", row["total_pnl"]
     )
-    
+
+         # Calculate maximum drawdown
+    pnl_values = [row["total_pnl"] for row in history]
+    peak = pnl_values[0]
+    max_drawdown = 0
+  
+    for pnl in pnl_values:
+       peak = max(peak, pnl)
+       drawdown = peak - pnl
+       max_drawdown = max(max_drawdown, drawdown)
+  
+    print("Maximum P&L Drawdown:", round(max_drawdown, 2))
+
+    # Plot reference market price
+    times = [row["time"] for row in history]
+    prices = [row["reference_price"] for row in history]
+    plt.figure(figsize=(12, 5))
+    plt.plot(times, prices)
+    plt.title("Reference Market Price Over Time")
+    plt.xlabel("Time Step")
+    plt.ylabel("Market Price")
+    plt.grid(True)
+    plt.show()
+
+    # Plot market maker inventory
+    inventories = [row["inventory"] for row in history]
+
+    plt.figure(figsize=(12, 5))
+    plt.plot(times, inventories)
+    plt.title("Market Maker Inventory Over Time")
+    plt.xlabel("Time Step")
+    plt.ylabel("Inventory")
+    plt.grid(True)
+    plt.show()
+
+    # Plot market maker total P&L
+   
+
+    plt.figure(figsize=(12, 5))
+    plt.plot(times, pnl_values)
+    plt.title("Market Maker Total P&L Over Time")
+    plt.xlabel("Time Step")
+    plt.ylabel("Total P&L")
+    plt.grid(True)
+    plt.show()
+
+    # Plot realized and unrealized P&L
+    realized = [row["realized_pnl"] for row in history]
+    unrealized = [row["unrealized_pnl"] for row in history]
+
+    plt.figure(figsize=(12, 5))
+    plt.plot(times, realized, label="Realized P&L")
+    plt.plot(times, unrealized, label="Unrealized P&L")
+
+    plt.title("Realized vs Unrealized P&L")
+    plt.xlabel("Time Step")
+    plt.ylabel("P&L")
+    plt.legend()
+    plt.grid(True)
+    plt.show()
+
+    return {
+    "final_pnl": pnl_values[-1],
+    "max_inventory": max(abs(item["inventory"]) for item in history),
+    "min_pnl": min(pnl_values),
+    "max_pnl": max(pnl_values),
+    "max_drawdown": max_drawdown
+}
+
+def generate_shared_scenario(seed=42):
+
+    rng = random.Random(seed)
+
+    scenario = []
+
+    for t in range(1, 101):
+
+        event = {
+            "fair_value_change": rng.choice([-0.5, 0, 0.5]),
+            "market_noise": rng.choice([-0.5, 0, 0.5]),
+            "trader_index": rng.randrange(4),
+            "maintenance_draw": rng.random(),
+            "maintenance_order_draw": rng.random(),
+            "quantity": rng.randint(1, 5) * 10,
+            "action": rng.choice([
+                "MARKET_BUY",
+                "MARKET_SELL",
+                "LIMIT_BUY",
+                "LIMIT_SELL"
+            ])
+        }
+
+        scenario.append(event)
+
+    return scenario
+
+def run_strategy_comparison():
+
+    print("\n========== MARKETLAB STRATEGY COMPARISON ==========")
+
+    scenario = generate_shared_scenario(seed=42)
+
+    print("\nRunning Avellaneda-Stoikov Strategy...")
+    as_results = run_avellaneda_stoikov_simulation(scenario)
+
+    print("\nRunning Fixed-Spread Strategy...")
+    fixed_results = run_fixed_spread_simulation(scenario)
+
+    print("\n========== COMPARISON RESULTS ==========")
+
+    print("\nAvellaneda-Stoikov:", as_results)
+    print("\nFixed-Spread:", fixed_results)
+
+
+if __name__ == "__main__":
+    run_strategy_comparison()
