@@ -735,7 +735,80 @@ class OrderBook:
             return None
         return self.best_ask() - self.best_bid()
 
-    
+
+    def get_bid_depth(self):
+
+     bid_depth = []
+
+     cumulative_quantity = 0
+
+     for price in sorted(self.bids.keys(), reverse=True):
+
+        quantity = sum(
+            order.quantity
+            for order in self.bids[price]
+        )
+
+        cumulative_quantity += quantity
+
+        bid_depth.append({
+            "price": price,
+            "quantity": quantity,
+            "cumulative_quantity": cumulative_quantity
+        })
+
+     return bid_depth
+
+
+    def get_ask_depth(self):
+
+     ask_depth = []
+
+     cumulative_quantity = 0
+
+     for price in sorted(self.asks.keys()):
+
+        quantity = sum(
+            order.quantity
+            for order in self.asks[price]
+        )
+
+        cumulative_quantity += quantity
+
+        ask_depth.append({
+            "price": price,
+            "quantity": quantity,
+            "cumulative_quantity": cumulative_quantity
+        })
+
+     return ask_depth
+
+    def get_market_depth(self):
+
+     return {
+        "bids": self.get_bid_depth(),
+        "asks": self.get_ask_depth()
+    }
+
+    def get_order_book_imbalance(self):
+
+     bid_quantity = sum(
+        level["quantity"]
+        for level in self.get_bid_depth()
+    )
+
+     ask_quantity = sum(
+        level["quantity"]
+        for level in self.get_ask_depth()
+    )
+
+     total_quantity = bid_quantity + ask_quantity
+
+     if total_quantity == 0:
+        return 0
+
+     return (bid_quantity - ask_quantity) / total_quantity
+
     def estimate_sigma(self):
 
      prices = self.reference_price_history[-21:]
@@ -1373,4 +1446,13 @@ def run_strategy_comparison():
 
 
 if __name__ == "__main__":
-    run_strategy_comparison()
+
+    depth_book = OrderBook(tick_size=0.05, lot_size=10)
+
+    # Your depth test orders here
+
+    print(depth_book.get_market_depth())
+
+    obi = depth_book.get_order_book_imbalance()
+
+    print("Order Book Imbalance:", obi)
