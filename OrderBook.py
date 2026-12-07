@@ -1030,7 +1030,7 @@ def calculate_net_order_flow(reports):
 
     return net_flow
 
-def run_fixed_spread_simulation(scenario):
+def run_fixed_spread_simulation(scenario, plot = True):
 
     print("\nStarting Fixed-Spread Market-Making Simulation\n")
 
@@ -1097,9 +1097,9 @@ def run_fixed_spread_simulation(scenario):
      ask_price = round(
         round((market_price + 2) / tick_size) * tick_size, 8
     )
-
-     bid_report = book.add_limit_buy(bid_price, 10, "T1")
-     ask_report = book.add_limit_sell(ask_price, 10, "T2")
+     external_quantity = 10 * event["liquidity_multiplier"]
+     bid_report = book.add_limit_buy(bid_price, external_quantity, "T1")
+     ask_report = book.add_limit_sell(ask_price, external_quantity, "T2")
 
      external_bid_id = bid_report["order_id"]
      external_ask_id = ask_report["order_id"]
@@ -1188,9 +1188,9 @@ def run_fixed_spread_simulation(scenario):
     print("Minimum P&L:", min(pnl_values))
     print("Maximum P&L:", max(pnl_values))
     print("Maximum P&L Drawdown:", max_drawdown)
-    return {"final_pnl": pnl_values[-1],"max_inventory": max(abs(item["inventory"]) for item in history),"min_pnl": min(pnl_values),"max_pnl": max(pnl_values), "max_drawdown": max_drawdown}
+    return {"final_pnl": pnl_values[-1],"max_inventory": max(abs(item["inventory"]) for item in history),"min_pnl": min(pnl_values),"max_pnl": max(pnl_values), "max_drawdown": max_drawdown, "history": history}
 
-def run_avellaneda_stoikov_simulation(scenario):
+def run_avellaneda_stoikov_simulation(scenario, gamma=0.1, k=1.5, max_inventory=20, plot = True):
 
     print("\nStarting Avellaneda-Stoikov Market-Making Simulation\n")
 
@@ -1198,6 +1198,9 @@ def run_avellaneda_stoikov_simulation(scenario):
 
     mm = MarketMaker("MM")
     book.traders["MM"] = mm
+    mm.gamma = gamma
+    mm.k = k
+    mm.max_inventory = max_inventory
     # Create noise traders
     noise_traders = [NoiseTrader("NT1", "passive",seed=101),NoiseTrader("NT2","aggressive",seed=102),NoiseTrader("NT3","random",seed=103),NoiseTrader("NT4","random",seed=104)]
 
@@ -1244,8 +1247,9 @@ def run_avellaneda_stoikov_simulation(scenario):
         tick_size = 0.05
         bid_price = round(round((market_price - 2) / tick_size) * tick_size, 8)
         ask_price = round(round((market_price + 2) / tick_size) * tick_size, 8)
-        bid_report = book.add_limit_buy(bid_price, 10, "T1")
-        ask_report = book.add_limit_sell(ask_price, 10, "T2")
+        external_quantity = 10 * event["liquidity_multiplier"]
+        bid_report = book.add_limit_buy(bid_price, external_quantity, "T1")
+        ask_report = book.add_limit_sell(ask_price, external_quantity, "T2")
 
         external_bid_id = bid_report["order_id"]
         external_ask_id = ask_report["order_id"]
@@ -1345,62 +1349,57 @@ def run_avellaneda_stoikov_simulation(scenario):
     print("Maximum P&L Drawdown:", round(max_drawdown, 2))
 
     # Plot reference market price
-    times = [row["time"] for row in history]
-    prices = [row["reference_price"] for row in history]
-    plt.figure(figsize=(12, 5))
-    plt.plot(times, prices)
-    plt.title("Reference Market Price Over Time")
-    plt.xlabel("Time Step")
-    plt.ylabel("Market Price")
-    plt.grid(True)
-    plt.show()
+    if plot:
+     times = [row["time"] for row in history]
+     prices = [row["reference_price"] for row in history]
+     plt.figure(figsize=(12, 5))
+     plt.plot(times, prices)
+     plt.title("Reference Market Price Over Time")
+     plt.xlabel("Time Step")
+     plt.ylabel("Market Price")
+     plt.grid(True)
+     plt.show()
 
     # Plot market maker inventory
-    inventories = [row["inventory"] for row in history]
+     inventories = [row["inventory"] for row in history]
 
-    plt.figure(figsize=(12, 5))
-    plt.plot(times, inventories)
-    plt.title("Market Maker Inventory Over Time")
-    plt.xlabel("Time Step")
-    plt.ylabel("Inventory")
-    plt.grid(True)
-    plt.show()
+     plt.figure(figsize=(12, 5))
+     plt.plot(times, inventories)
+     plt.title("Market Maker Inventory Over Time")
+     plt.xlabel("Time Step")
+     plt.ylabel("Inventory")
+     plt.grid(True)
+     plt.show()
 
     # Plot market maker total P&L
    
 
-    plt.figure(figsize=(12, 5))
-    plt.plot(times, pnl_values)
-    plt.title("Market Maker Total P&L Over Time")
-    plt.xlabel("Time Step")
-    plt.ylabel("Total P&L")
-    plt.grid(True)
-    plt.show()
+     plt.figure(figsize=(12, 5))
+     plt.plot(times, pnl_values)
+     plt.title("Market Maker Total P&L Over Time")
+     plt.xlabel("Time Step")
+     plt.ylabel("Total P&L")
+     plt.grid(True)
+     plt.show()
 
     # Plot realized and unrealized P&L
-    realized = [row["realized_pnl"] for row in history]
-    unrealized = [row["unrealized_pnl"] for row in history]
+     realized = [row["realized_pnl"] for row in history]
+     unrealized = [row["unrealized_pnl"] for row in history]
 
-    plt.figure(figsize=(12, 5))
-    plt.plot(times, realized, label="Realized P&L")
-    plt.plot(times, unrealized, label="Unrealized P&L")
+     plt.figure(figsize=(12, 5))
+     plt.plot(times, realized, label="Realized P&L")
+     plt.plot(times, unrealized, label="Unrealized P&L")
 
-    plt.title("Realized vs Unrealized P&L")
-    plt.xlabel("Time Step")
-    plt.ylabel("P&L")
-    plt.legend()
-    plt.grid(True)
-    plt.show()
+     plt.title("Realized vs Unrealized P&L")
+     plt.xlabel("Time Step")
+     plt.ylabel("P&L")
+     plt.legend()
+     plt.grid(True)
+     plt.show()
 
-    return {
-    "final_pnl": pnl_values[-1],
-    "max_inventory": max(abs(item["inventory"]) for item in history),
-    "min_pnl": min(pnl_values),
-    "max_pnl": max(pnl_values),
-    "max_drawdown": max_drawdown
-}
+    return {"final_pnl": pnl_values[-1], "max_inventory": max(abs(item["inventory"]) for item in history),"min_pnl": min(pnl_values),"max_pnl": max(pnl_values), "max_drawdown": max_drawdown,"history": history}
 
-def generate_shared_scenario(seed=42):
+def generate_shared_scenario(seed=42, volatility = 0.5, liquidity_multiplier=1):
 
     rng = random.Random(seed)
 
@@ -1409,12 +1408,13 @@ def generate_shared_scenario(seed=42):
     for t in range(1, 101):
 
         event = {
-            "fair_value_change": rng.choice([-0.5, 0, 0.5]),
-            "market_noise": rng.choice([-0.5, 0, 0.5]),
+            "fair_value_change": rng.choice([-volatility, 0, volatility]),
+            "market_noise": rng.choice([-volatility, 0, volatility]),
             "trader_index": rng.randrange(4),
             "maintenance_draw": rng.random(),
             "maintenance_order_draw": rng.random(),
             "quantity": rng.randint(1, 5) * 10,
+            "liquidity_multiplier" : liquidity_multiplier,
             "action": rng.choice([
                 "MARKET_BUY",
                 "MARKET_SELL",
@@ -1427,23 +1427,14 @@ def generate_shared_scenario(seed=42):
 
     return scenario
 
-def run_strategy_comparison():
-
+def run_strategy_comparison(gamma=0.1, k=1.5, max_inventory=20, volatility=0.5, liquidity_multiplier=1):
     print("\n========== MARKETLAB STRATEGY COMPARISON ==========")
-
-    scenario = generate_shared_scenario(seed=42)
-
+    scenario = generate_shared_scenario(seed=42, volatility=volatility, liquidity_multiplier=liquidity_multiplier)
     print("\nRunning Avellaneda-Stoikov Strategy...")
-    as_results = run_avellaneda_stoikov_simulation(scenario)
-
+    as_results = run_avellaneda_stoikov_simulation(scenario, gamma=gamma, k=k, max_inventory=max_inventory, plot=False)
     print("\nRunning Fixed-Spread Strategy...")
-    fixed_results = run_fixed_spread_simulation(scenario)
-
-    print("\n========== COMPARISON RESULTS ==========")
-
-    print("\nAvellaneda-Stoikov:", as_results)
-    print("\nFixed-Spread:", fixed_results)
-
+    fixed_results = run_fixed_spread_simulation(scenario, plot = False)
+    return {"Avellaneda-Stoikov": as_results, "Fixed-Spread": fixed_results}
 
 if __name__ == "__main__":
 

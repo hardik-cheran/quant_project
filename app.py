@@ -1,7 +1,7 @@
 import streamlit as st
 
 from modules.order_book_explorer import render as render_order_book_explorer
-
+from modules.market_making import render as render_market_making
 
 st.set_page_config(
     page_title="MarketLab",
@@ -15,7 +15,8 @@ page = st.sidebar.selectbox(
     "Learning Modules",
     [
         "Home",
-        "Order Book Explorer"
+        "Order Book Explorer",
+        "Market Making"
     ]
 )
 
@@ -51,3 +52,7 @@ if page == "Home":
 elif page == "Order Book Explorer":
 
     render_order_book_explorer()
+
+elif page == "Market Making":
+
+    render_market_making()
