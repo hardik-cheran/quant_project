@@ -20,39 +20,107 @@ page = st.sidebar.selectbox(
     ]
 )
 
+
 if page == "Home":
 
-    st.title("MarketLab")
+    st.title("📈 MarketLab")
 
     st.subheader(
-        "An Interactive Learning Platform for "
-        "Market Microstructure and Algorithmic Trading"
+        "Explore Financial Markets Through Interactive Simulation"
     )
 
     st.markdown("""
-    Welcome to **MarketLab**!
+    MarketLab is an interactive learning platform designed to
+    demonstrate the mechanics of financial markets, electronic
+    trading and algorithmic market making.
 
-    Explore how financial markets work through interactive simulations.
-
-    ### Learning Modules
-
-    1. **Order Book Explorer** – Understand limit orders, market orders,
-       liquidity and price-time priority.
-
-    2. **Market Making** – Learn how market makers quote prices
-       and manage inventory.
-
-    3. **Avellaneda–Stoikov** – Experiment with mathematical
-       market-making strategies.
-
-    4. **Strategy Lab** – Compare trading strategies under
-       different market conditions.
+    Learn by experimenting with orders, liquidity, price formation
+    and trading strategies in a simulated market environment.
     """)
 
-elif page == "Order Book Explorer":
+    st.divider()
 
-    render_order_book_explorer()
+    st.header("Learning Modules")
 
-elif page == "Market Making":
+    col1, col2 = st.columns(2)
 
-    render_market_making()
+    with col1:
+        with st.container(border=True):
+
+            st.markdown("### 📖 Order Book Explorer")
+
+            st.markdown(
+                "Understand how electronic markets process "
+                "buy and sell orders."
+            )
+
+            st.markdown("""
+            **Explore:**
+            - Limit and market orders
+            - Order matching and execution
+            - Bid-ask spread and mid-price
+            - Market depth and liquidity
+            - Order Book Imbalance
+            - Price-time priority
+            """)
+
+            st.caption(
+                "Includes guided experiments and a knowledge assessment."
+            )
+
+    with col2:
+        with st.container(border=True):
+
+            st.markdown("### 📊 Market Making Simulator")
+
+            st.markdown(
+                "Explore how algorithmic traders provide liquidity "
+                "and manage inventory risk."
+            )
+
+            st.markdown("""
+            **Explore:**
+            - Avellaneda–Stoikov framework
+            - Fixed-spread market making
+            - Inventory and risk management
+            - Strategy performance comparison
+            - Different market conditions
+            """)
+
+            st.caption(
+                "Includes interactive simulations and strategy experiments."
+            )
+
+    st.divider()
+
+    st.header("Learning Approach")
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        st.markdown("### 01 · Understand")
+        st.write(
+            "Learn the fundamental concepts behind "
+            "market microstructure."
+        )
+
+    with col2:
+        st.markdown("### 02 · Experiment")
+        st.write(
+            "Change parameters, submit orders and "
+            "observe simulated market behaviour."
+        )
+
+    with col3:
+        st.markdown("### 03 · Analyse")
+        st.write(
+            "Compare outcomes and understand how "
+            "different trading mechanisms perform."
+        )
+
+    st.divider()
+
+    st.caption(
+        "MarketLab | An Interactive Platform for Market "
+        "Microstructure and Algorithmic Trading"
+    )

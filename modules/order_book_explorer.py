@@ -33,6 +33,13 @@ def render():
         st.session_state.order_book = book
 
     book = st.session_state.order_book
+    st.divider()
+    if st.button("Reset Order Book", type="secondary"):
+        del st.session_state.order_book
+        st.session_state.pop("last_limit_result", None)
+        st.session_state.pop("last_market_execution", None)
+        st.session_state.pop("last_market_side", None)
+        st.rerun()
 
     # =====================================
 # INTERACTIVE ORDER PLACEMENT
@@ -121,22 +128,81 @@ def render():
      else:
         result = book.market_sell("USER", market_quantity)
 
-     st.success(
-        f"Filled {result['filled_quantity']} out of "
-        f"{result['requested_quantity']} units."
-    )
+     st.session_state.last_market_execution = result
+     st.session_state.last_market_side = market_side
+     st.rerun()
 
-     st.write(
+    if "last_market_execution" in st.session_state:
+      result = st.session_state.last_market_execution
+
+      st.success(
+        f"Filled {result['filled_quantity']} out of "
+        f"{result['requested_quantity']} units.")
+
+      st.write(
         f"Average execution price: "
         f"{result['average_execution_price']:.2f}"
     )
 
-     if result["unfilled_quantity"] > 0:
+      if result["unfilled_quantity"] > 0:
         st.warning(
             f"{result['unfilled_quantity']} units could not be filled."
         )
 
-     st.rerun()
+      st.subheader("Execution Breakdown")
+
+      st.subheader("How Your Market Order Was Executed")
+
+      if st.session_state.last_market_side == "BUY":
+            st.write(
+                "A market BUY order consumes the lowest-priced "
+                "available sell orders first."
+            )
+      else:
+            st.write(
+                "A market SELL order consumes the highest-priced "
+                "available buy orders first."
+            )
+
+      for i, execution in enumerate(result["executions"], start=1):
+            with st.expander(f"Execution {i}"):
+                st.write(
+                    f"Matched with resting order "
+                    f"#{execution['order_id']}."
+                )
+
+                st.write(
+                    f"Counterparty: {execution['trader_id']}"
+                )
+
+                st.write(
+                    f"Execution price: {execution['price']:.2f}"
+                )
+
+                st.write(
+                    f"Quantity executed: {execution['quantity']}"
+                )
+
+      executions_df = pd.DataFrame(result["executions"])
+
+      if not executions_df.empty:
+        executions_df.columns = [
+            "Order ID",
+            "Counterparty",
+            "Execution Price",
+            "Executed Quantity"
+        ]
+
+        st.dataframe(
+            executions_df,
+            use_container_width=True,
+            hide_index=True
+        )
+      else:
+        st.info("No executions took place.")
+     
+
+     
 
     st.divider()
     st.subheader("Cancel an Existing Order")
@@ -251,6 +317,55 @@ def render():
     st.divider()
 
 
+    # Visual Order Book
+    st.subheader("Visual Order Book")
+
+    depth = book.get_market_depth()
+
+    bid_levels = depth["bids"]
+    ask_levels = depth["asks"]
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+     st.markdown("### 🟢 Bids")
+
+     bid_visual = pd.DataFrame(bid_levels)
+
+     if not bid_visual.empty:
+        bid_visual = bid_visual[["price", "quantity"]]
+        bid_visual.columns = ["Bid Price", "Quantity"]
+
+        st.dataframe(
+            bid_visual.style.highlight_max(
+                subset=["Bid Price"],
+                color="lightgreen"
+            ),
+            use_container_width=True,
+            hide_index=True
+        )
+     else:
+        st.info("No active buy orders.")
+
+    with col2:
+     st.markdown("### 🔴 Asks")
+
+     ask_visual = pd.DataFrame(ask_levels)
+
+     if not ask_visual.empty:
+        ask_visual = ask_visual[["price", "quantity"]]
+        ask_visual.columns = ["Ask Price", "Quantity"]
+
+        st.dataframe(
+            ask_visual.style.highlight_min(
+                subset=["Ask Price"],
+                color="lightcoral"
+            ),
+            use_container_width=True,
+            hide_index=True
+        )
+     else:
+        st.info("No active sell orders.")
 
     # Market depth
     st.subheader("Market Depth")
@@ -428,3 +543,281 @@ def render():
      Try submitting two BUY orders at the same price with different
      quantities. Observe their execution order when a market SELL arrives.
      """)
+
+
+    st.divider()
+    st.subheader("🧪 Guided Experiments")
+
+    st.markdown(
+        "Perform these experiments using the order controls above. "
+        "Observe how the order book responds to each action."
+    )
+
+    experiment = st.selectbox(
+        "Choose an experiment",
+        [
+            "1. Price-Time Priority",
+            "2. Bid-Ask Spread",
+            "3. Market Order and Liquidity",
+            "4. Order Book Imbalance"
+        ],
+        key="ob_guided_experiment"
+    )
+
+    if experiment == "1. Price-Time Priority":
+
+        st.markdown("""
+        **Objective:** Understand why earlier orders at the same price
+        receive execution priority.
+
+        **Steps:**
+        1. Click Reset Order Book.
+        2. Select SELL as the market order side.
+        3. Enter a quantity of 30.
+        4. Submit the market order.
+        
+        **Observe:**
+        - Which resting BUY order gets executed first?
+        - How much of the second order gets filled?
+        - Why does the first order receive priority?
+
+        **Expected observation:** The two initial BUY orders at 99.90
+        are processed in arrival order. The first order supplies 20 units
+        and the second supplies the remaining 10.
+        """)
+
+    elif experiment == "2. Bid-Ask Spread":
+
+        st.markdown("""
+        **Objective:** Understand how a new limit order can narrow
+        the bid-ask spread.
+
+        **Steps:**
+        1. Reset the Order Book.
+        2. Select BUY as the limit order side.
+        3. Enter a limit price of 100.00.
+        4. Submit a quantity of 10.
+
+        **Observe:**
+        - Does the best bid change?
+        - Does the best ask change?
+        - What happens to the spread?
+
+        **Expected observation:** The best bid improves from 99.90
+        to 100.00, while the best ask remains 100.10.
+        The spread narrows from 0.20 to 0.10.
+        """)
+
+    elif experiment == "3. Market Order and Liquidity":
+
+        st.markdown("""
+        **Objective:** Understand how a market order consumes liquidity
+        across price levels.
+
+        **Steps:**
+        1. Reset the Order Book.
+        2. Select BUY as the market order side.
+        3. Enter a quantity of 60.
+        4. Submit the market order.
+
+        **Observe:**
+        - How many price levels are consumed?
+        - Does the execution price remain constant?
+        - What happens to the ask-side market depth?
+
+        **Expected observation:** The order consumes 50 units at
+        100.10 and the remaining 10 units at 100.15.
+        The market order executes across two price levels.
+        """)
+
+    elif experiment == "4. Order Book Imbalance":
+
+        st.markdown("""
+        **Objective:** Understand how additional limit orders change
+        the balance between buying and selling liquidity.
+
+        **Steps:**
+        1. Reset the Order Book.
+        2. Note the current OBI.
+        3. Submit a BUY limit order of 50 units at 99.95.
+        4. Observe the OBI again.
+        5. Cancel that order and submit a SELL limit order of
+           50 units at 100.05.
+
+        **Observe:**
+        - How does additional bid liquidity affect OBI?
+        - How does additional ask liquidity affect OBI?
+        - Does OBI guarantee the next price movement?
+
+        **Expected observation:** Additional bid liquidity pushes
+        OBI upward, while additional ask liquidity pushes it downward.
+        OBI measures displayed liquidity, not guaranteed price direction.
+        """)
+
+    
+    st.divider()
+    st.subheader("📝 Order Book Knowledge Check")
+
+    st.markdown(
+        "Test your understanding of limit order books, order execution, "
+        "market depth and liquidity."
+    )
+
+    questions = [
+        {
+            "question": "1. What is a limit BUY order?",
+            "options": [
+                "An order to buy immediately at any available price",
+                "An order to buy at a specified price or lower",
+                "An order to sell at a specified price",
+                "An order that never gets executed"
+            ],
+            "answer": "An order to buy at a specified price or lower",
+            "explanation": "A limit BUY order specifies the maximum price "
+                           "the buyer is willing to pay."
+        },
+        {
+            "question": "2. What happens when a market BUY order is submitted?",
+            "options": [
+                "It consumes the highest-priced BUY orders",
+                "It is always executed at the mid-price",
+                "It consumes the lowest-priced available SELL orders first",
+                "It waits until another BUY order arrives"
+            ],
+            "answer": "It consumes the lowest-priced available SELL orders first",
+            "explanation": "Market BUY orders execute against resting asks, "
+                           "starting with the lowest available ask."
+        },
+        {
+            "question": "3. The best bid is:",
+            "options": [
+                "The lowest available buying price",
+                "The highest available buying price",
+                "The highest available selling price",
+                "The average of all bid prices"
+            ],
+            "answer": "The highest available buying price",
+            "explanation": "The best bid represents the highest price "
+                           "a buyer is currently willing to pay."
+        },
+        {
+            "question": "4. If the best bid is 99.90 and the best ask is 100.10, what is the spread?",
+            "options": [
+                "0.10",
+                "0.20",
+                "100.00",
+                "200.00"
+            ],
+            "answer": "0.20",
+            "explanation": "Spread = Best Ask - Best Bid = 100.10 - 99.90 = 0.20."
+        },
+        {
+            "question": "5. What is the mid-price when the best bid is 99.90 and the best ask is 100.10?",
+            "options": [
+                "99.90",
+                "100.10",
+                "100.00",
+                "0.20"
+            ],
+            "answer": "100.00",
+            "explanation": "Mid-price = (Best Bid + Best Ask) / 2 = 100.00."
+        },
+        {
+            "question": "6. Two BUY orders have the same price. Which one gets priority?",
+            "options": [
+                "The order with the larger quantity",
+                "The order submitted first",
+                "The order submitted last",
+                "Both always execute simultaneously"
+            ],
+            "answer": "The order submitted first",
+            "explanation": "At the same price, time priority gives precedence "
+                           "to the order that arrived first."
+        },
+        {
+            "question": "7. What does greater market depth generally indicate?",
+            "options": [
+                "More displayed liquidity",
+                "A guaranteed increase in price",
+                "A guaranteed decrease in volatility",
+                "No available orders"
+            ],
+            "answer": "More displayed liquidity",
+            "explanation": "Greater market depth means more displayed "
+                           "buying or selling quantity is available."
+        },
+        {
+            "question": "8. What does a positive Order Book Imbalance indicate?",
+            "options": [
+                "Selling liquidity dominates",
+                "Buying and selling liquidity are equal",
+                "Buying liquidity dominates",
+                "The market price must increase"
+            ],
+            "answer": "Buying liquidity dominates",
+            "explanation": "A positive OBI indicates greater displayed bid "
+                           "quantity than ask quantity. It does not guarantee "
+                           "that the price will increase."
+        }
+    ]
+
+    if "ob_quiz_answers" not in st.session_state:
+        st.session_state["ob_quiz_answers"] = {}
+
+    answers = st.session_state["ob_quiz_answers"]
+
+    for i, question in enumerate(questions):
+
+        st.markdown(f"**{question['question']}**")
+
+        selected = st.radio(
+            "Choose your answer:",
+            question["options"],
+            key=f"ob_quiz_{i}",
+            index=None,
+            label_visibility="collapsed"
+        )
+
+        if selected is not None:
+            answers[i] = selected
+
+            if selected == question["answer"]:
+                st.success("Correct! " + question["explanation"])
+            else:
+                st.error(
+                    "Not quite. Correct answer: "
+                    + question["answer"]
+                    + ". "
+                    + question["explanation"]
+                )
+
+        st.divider()
+
+    if len(answers) == len(questions):
+
+        score = sum(
+            1 for i, question in enumerate(questions)
+            if answers.get(i) == question["answer"]
+        )
+
+        st.subheader("Your Results")
+
+        st.metric("Final Score", f"{score}/{len(questions)}")
+
+        st.progress(score / len(questions))
+
+        if score == len(questions):
+            st.success("Excellent! You have mastered the fundamentals.")
+        elif score >= 6:
+            st.success("Great work! You understand most of the concepts.")
+        elif score >= 4:
+            st.info("Good attempt. Review the explanations and try again.")
+        else:
+            st.warning("Revisit the Learning Centre and guided experiments.")
+
+    if st.button("Restart Knowledge Check"):
+        st.session_state["ob_quiz_answers"] = {}
+        for i in range(len(questions)):
+            st.session_state.pop(f"ob_quiz_{i}", None)
+        st.rerun()
+

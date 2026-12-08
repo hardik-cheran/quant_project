@@ -456,18 +456,16 @@ class OrderBook:
         "status": order.status
     }
 
-        
     
-    
-
     def market_buy(self, trader_id, quantity):
      self.validate_quantity(quantity)
+
      requested_quantity = quantity
      filled_quantity = 0
      total_value = 0
+     executions = []
 
      while quantity > 0:
-
         best_price = self.best_ask()
 
         if best_price is None:
@@ -482,16 +480,23 @@ class OrderBook:
         traded_quantity = min(quantity, best_ask_order.quantity)
         execution_price = best_ask_order.price
 
-        # Update quantities
+        # Record individual execution details
+        executions.append({
+            "order_id": best_ask_order.order_id,
+            "trader_id": best_ask_order.trader_id,
+            "price": execution_price,
+            "quantity": traded_quantity
+        })
+
         # Update quantities
         best_ask_order.quantity -= traded_quantity
         best_ask_order.filled_quantity += traded_quantity
         quantity -= traded_quantity
 
         if best_ask_order.quantity == 0:
-         best_ask_order.status = "FILLED"
+            best_ask_order.status = "FILLED"
         else:
-         best_ask_order.status = "PARTIALLY_FILLED"
+            best_ask_order.status = "PARTIALLY_FILLED"
 
         # Record execution
         self.record_trade(
@@ -517,22 +522,25 @@ class OrderBook:
      average_price = (
         total_value / filled_quantity
         if filled_quantity > 0 else 0
-      )
+    )
 
      return {
         "requested_quantity": requested_quantity,
         "filled_quantity": filled_quantity,
         "unfilled_quantity": unfilled_quantity,
-        "average_execution_price": average_price
-     }
-
-
-
+        "average_execution_price": average_price,
+        "executions": executions
+    }
+    
+    
+    
     def market_sell(self, trader_id, quantity):
      self.validate_quantity(quantity)
+
      requested_quantity = quantity
      filled_quantity = 0
      total_value = 0
+     executions = []
 
      while quantity > 0:
         best_price = self.best_bid()
@@ -548,6 +556,14 @@ class OrderBook:
 
         traded_quantity = min(quantity, best_bid_order.quantity)
         execution_price = best_bid_order.price
+
+        # Record individual execution details
+        executions.append({
+            "order_id": best_bid_order.order_id,
+            "trader_id": best_bid_order.trader_id,
+            "price": execution_price,
+            "quantity": traded_quantity
+        })
 
         # Update quantities
         best_bid_order.quantity -= traded_quantity
@@ -589,8 +605,10 @@ class OrderBook:
         "requested_quantity": requested_quantity,
         "filled_quantity": filled_quantity,
         "unfilled_quantity": unfilled_quantity,
-        "average_execution_price": average_price
+        "average_execution_price": average_price,
+        "executions": executions
     }
+
 
 
     def cancel_order(self, order_id, trader_id):
@@ -1436,6 +1454,34 @@ def run_strategy_comparison(gamma=0.1, k=1.5, max_inventory=20, volatility=0.5, 
     fixed_results = run_fixed_spread_simulation(scenario, plot = False)
     return {"Avellaneda-Stoikov": as_results, "Fixed-Spread": fixed_results}
 
+def run_market_conditions_experiment(gamma=0.1, k=1.5, max_inventory=20):
+    results = {}
+
+    conditions = [
+        {"volatility": 0.2, "liquidity_multiplier": 1},
+        {"volatility": 0.5, "liquidity_multiplier": 1},
+        {"volatility": 1.0, "liquidity_multiplier": 1},
+        {"volatility": 0.5, "liquidity_multiplier": 3},
+        {"volatility": 0.5, "liquidity_multiplier": 5},
+    ]
+
+    for condition in conditions:
+
+        volatility = condition["volatility"]
+        liquidity = condition["liquidity_multiplier"]
+
+        comparison = run_strategy_comparison(
+            gamma=gamma,
+            k=k,
+            max_inventory=max_inventory,
+            volatility=volatility,
+            liquidity_multiplier=liquidity
+        )
+
+        results[f"Volatility={volatility}, Liquidity={liquidity}"] = comparison
+
+    return results
+
 if __name__ == "__main__":
 
     depth_book = OrderBook(tick_size=0.05, lot_size=10)
@@ -1447,3 +1493,4 @@ if __name__ == "__main__":
     obi = depth_book.get_order_book_imbalance()
 
     print("Order Book Imbalance:", obi)
+
