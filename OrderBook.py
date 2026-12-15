@@ -8,6 +8,12 @@ import heapq
 from collections import deque
 from statistics import variance
 import matplotlib.pyplot as plt
+import numpy as np
+from volatility_models import (
+    rolling_volatility,
+    ewma_volatility,
+    GARCH11Model
+)
 
 random.seed(42)  #for reproducibility
 class RandomTrader:
@@ -875,11 +881,65 @@ class MarketMaker:
         self.max_inventory = 20
         self.gamma = 0.1
         self.k = 1.5
+        self.volatility_method = "EWMA"
+        self.volatility_window = 20
+        self.ewma_decay = 0.94
 
     def unrealized_pnl(self,mid_price):
         if self.inventory == 0:
          return 0
         return self.inventory * (mid_price - self.avg_cost)
+
+    def estimate_volatility(self, book):
+
+    # Retrieve historical reference prices
+     prices = np.asarray(
+        book.reference_price_history,
+        dtype=float
+    )
+
+    # Need sufficient historical observations
+     if len(prices) < self.volatility_window + 1:
+        return book.estimate_sigma()
+
+    # Calculate simple returns
+     returns = np.diff(prices) / prices[:-1]
+
+     method = self.volatility_method.upper()
+
+     if method == "ROLLING":
+
+        forecasts = rolling_volatility(
+            returns,
+            window=self.volatility_window
+        )
+
+        return float(forecasts[-1])
+
+     elif method == "EWMA":
+
+        forecasts = ewma_volatility(
+            returns,
+            decay=self.ewma_decay,
+            window=self.volatility_window
+        )
+
+        return float(forecasts[-1])
+
+     elif method == "GARCH":
+
+        if len(returns) < 30:
+            return book.estimate_sigma()
+
+        model = GARCH11Model()
+        model.fit(returns)
+
+        return float(model.forecast_volatility())
+
+     else:
+        raise ValueError(
+            f"Unknown volatility method: {self.volatility_method}"
+        )
     
     
     def step(self, book, current_time, terminal_time):
@@ -915,7 +975,7 @@ class MarketMaker:
      k = self.k
 
     # Estimate volatility
-     sigma_pct = book.estimate_sigma()
+     sigma_pct = self.estimate_volatility(book)
      sigma = sigma_pct * mid
  
     # Remaining time
@@ -1208,7 +1268,7 @@ def run_fixed_spread_simulation(scenario, plot = True):
     print("Maximum P&L Drawdown:", max_drawdown)
     return {"final_pnl": pnl_values[-1],"max_inventory": max(abs(item["inventory"]) for item in history),"min_pnl": min(pnl_values),"max_pnl": max(pnl_values), "max_drawdown": max_drawdown, "history": history}
 
-def run_avellaneda_stoikov_simulation(scenario, gamma=0.1, k=1.5, max_inventory=20, plot = True):
+def run_avellaneda_stoikov_simulation(scenario, gamma=0.1, k=1.5, max_inventory=20, plot = True,volatility_method="ROLLING"):
 
     print("\nStarting Avellaneda-Stoikov Market-Making Simulation\n")
 
@@ -1219,6 +1279,7 @@ def run_avellaneda_stoikov_simulation(scenario, gamma=0.1, k=1.5, max_inventory=
     mm.gamma = gamma
     mm.k = k
     mm.max_inventory = max_inventory
+    mm.volatility_method = volatility_method.upper()
     # Create noise traders
     noise_traders = [NoiseTrader("NT1", "passive",seed=101),NoiseTrader("NT2","aggressive",seed=102),NoiseTrader("NT3","random",seed=103),NoiseTrader("NT4","random",seed=104)]
 
@@ -1445,16 +1506,16 @@ def generate_shared_scenario(seed=42, volatility = 0.5, liquidity_multiplier=1):
 
     return scenario
 
-def run_strategy_comparison(gamma=0.1, k=1.5, max_inventory=20, volatility=0.5, liquidity_multiplier=1):
+def run_strategy_comparison(gamma=0.1, k=1.5, max_inventory=20, volatility=0.5, liquidity_multiplier=1,  volatility_method="ROLLING"):
     print("\n========== MARKETLAB STRATEGY COMPARISON ==========")
     scenario = generate_shared_scenario(seed=42, volatility=volatility, liquidity_multiplier=liquidity_multiplier)
     print("\nRunning Avellaneda-Stoikov Strategy...")
-    as_results = run_avellaneda_stoikov_simulation(scenario, gamma=gamma, k=k, max_inventory=max_inventory, plot=False)
+    as_results = run_avellaneda_stoikov_simulation(scenario, gamma=gamma, k=k, max_inventory=max_inventory, plot=False, volatility_method=volatility_method)
     print("\nRunning Fixed-Spread Strategy...")
     fixed_results = run_fixed_spread_simulation(scenario, plot = False)
     return {"Avellaneda-Stoikov": as_results, "Fixed-Spread": fixed_results}
 
-def run_market_conditions_experiment(gamma=0.1, k=1.5, max_inventory=20):
+def run_market_conditions_experiment(gamma=0.1, k=1.5, max_inventory=20, volatility_method="ROLLING"):
     results = {}
 
     conditions = [
@@ -1475,7 +1536,7 @@ def run_market_conditions_experiment(gamma=0.1, k=1.5, max_inventory=20):
             k=k,
             max_inventory=max_inventory,
             volatility=volatility,
-            liquidity_multiplier=liquidity
+            liquidity_multiplier=liquidity, volatility_method=volatility_method
         )
 
         results[f"Volatility={volatility}, Liquidity={liquidity}"] = comparison
@@ -1484,13 +1545,12 @@ def run_market_conditions_experiment(gamma=0.1, k=1.5, max_inventory=20):
 
 if __name__ == "__main__":
 
-    depth_book = OrderBook(tick_size=0.05, lot_size=10)
+    for method in ["ROLLING", "EWMA", "GARCH"]:
+     print(f"\n========== {method} ==========")
 
-    # Your depth test orders here
+     results = run_strategy_comparison(
+        volatility_method=method
+    )
 
-    print(depth_book.get_market_depth())
-
-    obi = depth_book.get_order_book_imbalance()
-
-    print("Order Book Imbalance:", obi)
-
+     print("AS P&L:", results["Avellaneda-Stoikov"]["final_pnl"])
+     print("Fixed P&L:", results["Fixed-Spread"]["final_pnl"])

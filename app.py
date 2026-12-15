@@ -124,3 +124,11 @@ if page == "Home":
         "MarketLab | An Interactive Platform for Market "
         "Microstructure and Algorithmic Trading"
     )
+
+elif page == "Order Book Explorer":
+
+    render_order_book_explorer()
+
+elif page == "Market Making":
+
+    render_market_making()

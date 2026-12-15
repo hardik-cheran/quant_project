@@ -48,6 +48,12 @@ def render():
     st.subheader("Market Conditions")
     volatility = st.slider("Market Volatility", min_value=0.1, max_value=1.5, step=0.1, help="Controls the magnitude of fundamental price changes and market noise.", key="mm_volatility", on_change=save_market_parameter, args=("volatility",))
     liquidity_multiplier = st.slider("Market Liquidity", min_value=1, max_value=5, step=1, help="Controls the quantity of external liquidity available at the best bid and ask.", key="mm_liquidity", on_change=save_market_parameter, args=("liquidity",))
+    st.subheader("Volatility Estimation")
+
+    volatility_method = st.selectbox(
+        "Choose Volatility Model",
+        options=["ROLLING", "EWMA", "GARCH"],
+        format_func=lambda x: {"ROLLING": "Rolling Volatility", "EWMA": "EWMA Volatility", "GARCH": "GARCH(1,1)"}[x], key="mm_volatility_method")
 
 
     st.subheader("Understand Your Parameters")
@@ -123,7 +129,7 @@ def render():
         gamma=gamma_value,
         k=k_value,
         max_inventory=max_inventory_value,
-        plot=False
+        plot=False, volatility_method=volatility_method
     )
      st.write("SAVED:", "mm_simulation_results" in st.session_state)
 
@@ -191,7 +197,7 @@ def render():
     st.subheader("Strategy Comparison")
 
     if st.button("Compare Both Strategies"):
-       st.session_state["mm_comparison_results"] = run_strategy_comparison(gamma=gamma_value, k=k_value, max_inventory=max_inventory_value, volatility=volatility, liquidity_multiplier=liquidity_multiplier)
+       st.session_state["mm_comparison_results"] = run_strategy_comparison(gamma=gamma_value, k=k_value, max_inventory=max_inventory_value, volatility=volatility, liquidity_multiplier=liquidity_multiplier, volatility_method=volatility_method)
 
     if "mm_comparison_results" in st.session_state:
      comparison_results = st.session_state["mm_comparison_results"]
@@ -358,7 +364,8 @@ def render():
         st.session_state["mm_experiment_results"] = run_market_conditions_experiment(
             gamma=gamma_value,
             k=k_value,
-            max_inventory=max_inventory_value
+            max_inventory=max_inventory_value, 
+            volatility_method=volatility_method
         )
 
     if "mm_experiment_results" in st.session_state:
