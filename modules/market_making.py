@@ -136,12 +136,95 @@ def render():
     if "mm_simulation_results" in st.session_state:
       results = st.session_state["mm_simulation_results"]
 
+      
       st.success("Simulation completed!")
       st.metric("Final P&L", f"{results['final_pnl']:.2f}")
 
+# ML Price Prediction Dashboard
+      st.divider()
+      st.subheader("ML Price Prediction")
+
+      predictions = results.get("predictions", [])
+      evaluated_predictions = results.get("evaluated_predictions", [])
+
+      if predictions:
+       latest = predictions[-1]
+
+       col1, col2, col3 = st.columns(3)
+
+       with col1:
+        st.metric("Predicted Direction", latest["direction"])
+
+       with col2:
+        st.metric("UP Probability", f"{latest['probability_up']:.2%}")
+
+       with col3:
+        st.metric("DOWN Probability", f"{latest['probability_down']:.2%}")
+
+       st.metric("Prediction Confidence", f"{latest['confidence']:.2%}")
+
+       st.write(f"Predictions generated: {len(predictions)}")
+
+       if evaluated_predictions:
+        correct = sum(
+            prediction["correct"]
+            for prediction in evaluated_predictions
+        )
+
+        accuracy = correct / len(evaluated_predictions) * 100
+
+        col1, col2 = st.columns(2)
+
+        col1.metric("Evaluated Predictions", len(evaluated_predictions))
+        col2.metric("Prediction Accuracy", f"{accuracy:.2f}%")
+
+        st.subheader("Prediction Evaluation History")
+
+        evaluation_df = pd.DataFrame(evaluated_predictions)
+
+        st.dataframe(
+            evaluation_df[
+                [
+                    "prediction_time",
+                    "direction",
+                    "actual_direction",
+                    "probability_up",
+                    "probability_down",
+                    "correct"
+                ]
+            ],
+            hide_index=True,
+            use_container_width=True
+        )
+       else:
+        st.info("Predictions have been generated, but none have been evaluated yet.")
+
+       st.subheader("Prediction History")
+
+       prediction_df = pd.DataFrame(predictions)
+
+       st.dataframe(
+        prediction_df[
+            [
+                "prediction_time",
+                "direction",
+                "probability_up",
+                "probability_down",
+                "confidence"
+            ]
+        ],
+        hide_index=True,
+        use_container_width=True
+    )
+
+      else:
+       st.warning(
+        "No ML predictions were generated. "
+        "We will investigate the prediction-generation conditions."
+    )
+
       history = results["history"]
 
-      st.write("BEFORE DISPLAY:", "mm_simulation_results" in st.session_state)
 
 # Prepare simulation data
       chart_data = {

@@ -1140,6 +1140,12 @@ def run_fixed_spread_simulation(scenario, plot = True):
 
     # Initialize simulation variables
     history = []
+    # Price prediction tracking
+    from predict_price import predict_price_direction
+    previous_net_order_flow = 0
+    pending_predictions = []
+    evaluated_predictions = []
+    predictions_by_time = {}
     external_bid_id = None
     external_ask_id = None
 
@@ -1198,6 +1204,7 @@ def run_fixed_spread_simulation(scenario, plot = True):
     ]
 
      net_order_flow = calculate_net_order_flow(reports)
+     previous_net_order_flow = net_order_flow
 
      market_price = update_market_price(
         market_price, net_order_flow, noise=event["market_noise"]
@@ -1294,6 +1301,11 @@ def run_avellaneda_stoikov_simulation(scenario, gamma=0.1, k=1.5, max_inventory=
     book.add_limit_buy(98, 10, "T1")
     book.add_limit_sell(102, 10, "T2")
     history = []
+    from predict_price import predict_price_direction
+    previous_net_order_flow = 0
+    pending_predictions = []
+    evaluated_predictions = []
+    predictions_by_time = {}
     external_bid_id = None
     external_ask_id = None
 
@@ -1333,6 +1345,33 @@ def run_avellaneda_stoikov_simulation(scenario, gamma=0.1, k=1.5, max_inventory=
         external_bid_id = bid_report["order_id"]
         external_ask_id = ask_report["order_id"]
 
+        # Predict price direction before this step's trading
+        # Predict price direction before this step's trading
+        if (len(book.reference_price_history) >= 11 and book.mid_price() is not None):
+
+         prediction = predict_price_direction(
+        book,
+        previous_net_order_flow=previous_net_order_flow
+    )
+
+         prediction_record = {
+        "prediction_time": t,
+        "base_price": float(book.reference_price_history[-1]),
+        "direction": prediction["direction"],
+        "probability_up": prediction["probability_up"],
+        "probability_down": prediction["probability_down"],
+        "confidence": prediction["confidence"]
+    }
+
+         pending_predictions.append(prediction_record)
+         predictions_by_time[t] = prediction_record
+
+         print(
+        f"ML Prediction: {prediction['direction']} | "
+        f"UP: {prediction['probability_up']:.2%} | "
+        f"DOWN: {prediction['probability_down']:.2%}"
+    )
+
         # Alternate between external buying and selling
         # Select a random noise trader
         trader = noise_traders[event["trader_index"]]
@@ -1350,8 +1389,30 @@ def run_avellaneda_stoikov_simulation(scenario, gamma=0.1, k=1.5, max_inventory=
         net_order_flow = calculate_net_order_flow(reports)
         market_price = update_market_price(market_price, net_order_flow, noise = event["market_noise"])
         book.reference_price_history.append(market_price)
-        print("Net order flow:", net_order_flow)
-        print("Updated reference market price:", market_price)
+        # Evaluate predictions after 10 simulation steps
+        for record in pending_predictions[:]:
+         if t - record["prediction_time"] >= 10:
+          actual_price = float(market_price)
+          base_price = record["base_price"]
+
+          if actual_price > base_price:
+             actual_direction = "UP"
+          elif actual_price < base_price:
+             actual_direction = "DOWN"
+          else:
+             pending_predictions.remove(record)
+             continue
+
+          record["actual_direction"] = actual_direction
+          record["actual_price"] = actual_price
+          record["correct"] = (
+            record["direction"] == actual_direction
+        )
+
+          evaluated_predictions.append(record)
+          pending_predictions.remove(record)
+         print("Net order flow:", net_order_flow)
+         print("Updated reference market price:", market_price)
 
         # Update market maker quotes
         mm.step(book, current_time=t, terminal_time=100)
@@ -1476,7 +1537,23 @@ def run_avellaneda_stoikov_simulation(scenario, gamma=0.1, k=1.5, max_inventory=
      plt.grid(True)
      plt.show()
 
-    return {"final_pnl": pnl_values[-1], "max_inventory": max(abs(item["inventory"]) for item in history),"min_pnl": min(pnl_values),"max_pnl": max(pnl_values), "max_drawdown": max_drawdown,"history": history}
+    prediction_accuracy = (
+    sum(item["correct"] for item in evaluated_predictions)
+    / len(evaluated_predictions) * 100
+    if evaluated_predictions else None
+)
+
+    return {
+    "final_pnl": pnl_values[-1],
+    "max_inventory": max(abs(item["inventory"]) for item in history),
+    "min_pnl": min(pnl_values),
+    "max_pnl": max(pnl_values),
+    "max_drawdown": max_drawdown,
+    "history": history,
+    "predictions": list(predictions_by_time.values()),
+    "evaluated_predictions": evaluated_predictions,
+    "prediction_accuracy": prediction_accuracy
+}
 
 def generate_shared_scenario(seed=42, volatility = 0.5, liquidity_multiplier=1):
 

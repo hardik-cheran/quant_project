@@ -1,89 +1,87 @@
-# Market Making Simulator
+# MarketLab
 
-A Python-based electronic market-making simulator that models a limit order book, order execution, inventory management, and market-maker P&L.
+MarketLab is an interactive financial-market simulation and research platform.
+It combines a limit order book, market participants, market-making strategies,
+microstructure exploration, volatility research and a new from-scratch
+financial sequence-model research pipeline.
 
-The project explores how a market maker interacts with incoming order flow, manages inventory risk, and adjusts bid and ask quotes as market conditions change.
+## Existing platform
 
-## Features
+- Price-time-priority limit order book and order execution.
+- Market, limit and cancellation workflows, partial fills and accounting.
+- Noise and informed traders.
+- Avellaneda–Stoikov and fixed-spread market makers.
+- Strategy comparisons and market-condition experiments.
+- Streamlit Order Book Explorer and Market Making learning modules.
+- Existing Random Forest price-direction and volatility research pipelines.
 
-### 1. Limit Order Book
-- Separate bid and ask sides.
-- Price-time priority.
-- FIFO execution at each price level.
-- Support for limit buy and limit sell orders.
-- Best bid, best ask, and mid-price tracking.
+## New: MarketLab Intelligence Engine v1
 
-### 2. Order Execution
-- Market buy and market sell orders.
-- Partial order fills.
-- Order cancellation.
-- Order lifecycle and execution reports.
-- Self-trade prevention.
+The added Intelligence Engine extends the existing simulator without replacing
+it. It provides:
 
-### 3. Market Maker
-- Dynamic bid and ask quote placement.
-- Inventory-aware quote skewing.
-- Configurable maximum inventory.
-- Cancellation and replacement of previous quotes.
-- Prevention of quotes crossing the external market.
+- A reproducible multi-regime synthetic market episode generator.
+- Order-book and market-state feature sequences.
+- Multi-horizon DOWN / FLAT / UP and return labels.
+- An encoder-only Transformer initialized from scratch.
+- Episode-level train/validation/test separation.
+- Training-only feature normalization and early stopping.
+- Held-out evaluation and classical model benchmarks.
+- A Streamlit Intelligence Engine page.
 
-### 4. Market Simulation
-- Random market order flow.
-- Random-walk reference price.
-- Refreshing external bid and ask liquidity.
-- Simulation over multiple time steps.
+Read `MARKETLAB_INTELLIGENCE_README.md` for the full instructions, design
+choices and research limitations.
 
-### 5. P&L and Risk Tracking
-- Cash and inventory tracking.
-- Average inventory cost.
-- Realized P&L.
-- Unrealized P&L.
-- Total mark-to-market P&L.
+## Installation
 
-## Project Structure
-
-```text
-quant_project/
-│
-├── OrderBook.py
-├── test_orderbook.py
-└── README.md
-```
-
-## Getting Started
-
-### Requirements
-
-- Python 3
-- Standard Python libraries
-
-### Run the simulator
+Use Python 3.9 or newer. From the project directory:
 
 ```bash
-python3 OrderBook.py
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
 ```
 
-### Run the tests
+On Windows, activate with `.venv\\Scripts\\activate`.
+
+## Run MarketLab
 
 ```bash
-python3 -m unittest -v test_orderbook.py
+streamlit run app.py
 ```
 
-## Current Development Status
+The sidebar now includes:
+- Home
+- Order Book Explorer
+- Market Making
+- Intelligence Engine
 
-The simulator currently implements the core order-book engine, order matching, a basic inventory-aware market-making strategy, and a stochastic market environment.
+## Run the Intelligence Engine end to end
 
-The project is under active development.
+For an initial research run:
 
-## Future Improvements
+```bash
+python run_marketlab_intelligence.py --episodes 500 --steps 256 --epochs 30
+```
 
-- More realistic market order flow.
-- Improved volatility estimation.
-- Adverse selection analysis.
-- More sophisticated inventory and quote management.
-- Performance and risk analysis across multiple simulation runs.
-- Strategy evaluation under different market conditions.
+For a quick smoke run:
 
-## Motivation
+```bash
+python run_marketlab_intelligence.py --episodes 20 --steps 128 --epochs 2 --sequence-length 16 --batch-size 64 --data-dir marketlab_data_smoke --model-dir marketlab_models_smoke
+```
 
-This project is an exploration of electronic trading, market microstructure, and quantitative market-making strategies, with an emphasis on understanding the mechanics of limit order books and inventory risk.
+## Run tests
+
+```bash
+pytest -q
+```
+
+## Important research boundary
+
+The new neural model is trained on synthetic data from MarketLab's simulator.
+This is a controlled experimental environment, not real exchange data. Good
+synthetic holdout results do not establish real-world trading predictability.
+The existing Random Forest remains a benchmark. Model-to-strategy integration
+should follow rigorous evaluation rather than assuming that a higher prediction
+score necessarily improves trading P&L.
