@@ -1,0 +1,19 @@
+
+# Python virtual environments
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# macOS
+.DS_Store
+
+# Generated datasets and model artifacts
+marketlab_data/
+marketlab_data_smoke/
+marketlab_models/
+marketlab_models_smoke/
+*.pt
