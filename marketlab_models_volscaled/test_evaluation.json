@@ -1,0 +1,108 @@
+{
+  "test_sequences": 15235,
+  "test_episodes": 75,
+  "metrics": [
+    {
+      "horizon": 1,
+      "accuracy": 0.4008532983262225,
+      "balanced_accuracy": 0.401307928540722,
+      "macro_f1": 0.398068642426826,
+      "return_mae": 0.004939309787005186,
+      "confusion_matrix": [
+        [
+          2463,
+          1384,
+          1123
+        ],
+        [
+          2029,
+          2019,
+          1234
+        ],
+        [
+          1922,
+          1436,
+          1625
+        ]
+      ]
+    },
+    {
+      "horizon": 5,
+      "accuracy": 0.4305218247456515,
+      "balanced_accuracy": 0.4308174849519088,
+      "macro_f1": 0.427318295152118,
+      "return_mae": 0.010794744826853275,
+      "confusion_matrix": [
+        [
+          2736,
+          1388,
+          894
+        ],
+        [
+          2026,
+          2065,
+          1176
+        ],
+        [
+          1583,
+          1609,
+          1758
+        ]
+      ]
+    },
+    {
+      "horizon": 10,
+      "accuracy": 0.44725959960617,
+      "balanced_accuracy": 0.4468421718650398,
+      "macro_f1": 0.442410820226516,
+      "return_mae": 0.014762526378035545,
+      "confusion_matrix": [
+        [
+          2952,
+          1325,
+          786
+        ],
+        [
+          2026,
+          2125,
+          1148
+        ],
+        [
+          1539,
+          1597,
+          1737
+        ]
+      ]
+    },
+    {
+      "horizon": 20,
+      "accuracy": 0.4620938628158845,
+      "balanced_accuracy": 0.46077857759576374,
+      "macro_f1": 0.45978128202133606,
+      "return_mae": 0.02020915225148201,
+      "confusion_matrix": [
+        [
+          2804,
+          1526,
+          737
+        ],
+        [
+          1883,
+          2421,
+          1178
+        ],
+        [
+          1221,
+          1650,
+          1815
+        ]
+      ]
+    }
+  ],
+  "class_order": {
+    "0": "DOWN",
+    "1": "FLAT",
+    "2": "UP"
+  },
+  "note": "Synthetic simulator holdout performance; not evidence of real-market predictive performance."
+}

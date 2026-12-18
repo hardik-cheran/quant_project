@@ -26,6 +26,7 @@ TICK_SIZE = 0.05
 LOT_SIZE = 10
 LEVELS = 5
 HORIZONS = (1, 5, 10, 20)
+LABEL_VOLATILITY_MULTIPLIER = 0.5
 
 REGIMES = {
     "quiet":       {"volatility": 0.15, "liquidity": 4, "drift": 0.00, "informed": 0.35},
@@ -265,8 +266,21 @@ def generate_episode(seed: int, steps: int = 256,
             ret = future / base - 1.0 if base > 0 else np.nan
             returns.append(ret)
             # Three classes: DOWN=0, FLAT=1, UP=2.
-            deadband = TICK_SIZE / max(base, 1e-12)
-            directions.append(0 if ret < -deadband else (2 if ret > deadband else 1))
+            tick_deadband = TICK_SIZE / max(base, 1e-12)
+            volatility = max(float(row.realized_volatility_10), 0.0)
+
+            volatility_deadband = (
+                LABEL_VOLATILITY_MULTIPLIER
+                * volatility
+                * math.sqrt(horizon)
+            )
+
+            deadband = max(tick_deadband, volatility_deadband)
+
+            directions.append(
+                0 if ret < -deadband
+                else (2 if ret > deadband else 1)
+            )
         df[f"future_return_{horizon}"] = returns
         df[f"direction_{horizon}"] = directions
     return df

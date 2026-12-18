@@ -19,9 +19,10 @@ FEATURES = saved["features"]
 # EXTRACT CURRENT ORDER-BOOK FEATURES
 # ============================================================
 
-def extract_live_features(book, previous_net_order_flow=0):
+    
+def extract_live_features(book, previous_net_order_flow=0, exclude_trader=None):
 
-    mid_price = book.mid_price()
+    mid_price = book.mid_price(exclude_trader=exclude_trader)
     reference_prices = book.reference_price_history
 
     if mid_price is None or not reference_prices:
@@ -32,18 +33,13 @@ def extract_live_features(book, previous_net_order_flow=0):
     if reference_price == 0:
         raise ValueError("Reference price cannot be zero.")
 
-    spread = book.spread()
+    spread = book.spread(exclude_trader=exclude_trader)
 
-    bid_depth = book.get_bid_depth()
-    ask_depth = book.get_ask_depth()
+    bid_depth = book.get_bid_depth(exclude_trader=exclude_trader)
+    ask_depth = book.get_ask_depth(exclude_trader=exclude_trader)
 
-    bid_quantity = sum(
-        level["quantity"] for level in bid_depth[:5]
-    )
-
-    ask_quantity = sum(
-        level["quantity"] for level in ask_depth[:5]
-    )
+    bid_quantity = sum(level["quantity"] for level in bid_depth[:5])
+    ask_quantity = sum(level["quantity"] for level in ask_depth[:5])
 
     total_depth = bid_quantity + ask_quantity
 
@@ -52,13 +48,9 @@ def extract_live_features(book, previous_net_order_flow=0):
         if total_depth > 0 else 0.0
     )
 
-    depth_imbalance = (
-        (bid_quantity - ask_quantity) / total_depth
-        if total_depth > 0 else 0.0
-    )
+    depth_imbalance = order_book_imbalance
 
     def recent_return(period):
-
         if len(reference_prices) <= period:
             return 0.0
 
@@ -70,7 +62,6 @@ def extract_live_features(book, previous_net_order_flow=0):
         return (reference_price - old_price) / old_price
 
     features = {
-
         "mid_price_deviation":
             (float(mid_price) - reference_price) / reference_price,
 
@@ -78,7 +69,7 @@ def extract_live_features(book, previous_net_order_flow=0):
             float(spread) / float(mid_price) if spread is not None else 0.0,
 
         "order_book_imbalance":
-            float(book.get_order_book_imbalance()),
+            float(book.get_order_book_imbalance(exclude_trader=exclude_trader)),
 
         "bid_depth_5_log":
             __import__("numpy").log1p(bid_quantity),
@@ -86,17 +77,11 @@ def extract_live_features(book, previous_net_order_flow=0):
         "ask_depth_5_log":
             __import__("numpy").log1p(ask_quantity),
 
-        "depth_imbalance":
-            depth_imbalance,
+        "depth_imbalance": depth_imbalance,
 
-        "return_1":
-            recent_return(1),
-
-        "return_5":
-            recent_return(5),
-
-        "return_10":
-            recent_return(10),
+        "return_1": recent_return(1),
+        "return_5": recent_return(5),
+        "return_10": recent_return(10),
 
         "previous_net_order_flow_norm":
             float(previous_net_order_flow) / max(total_depth, 10)
@@ -108,15 +93,17 @@ def extract_live_features(book, previous_net_order_flow=0):
     )
 
 
+
 # ============================================================
 # PREDICT PRICE DIRECTION
 # ============================================================
 
-def predict_price_direction(book, previous_net_order_flow=0):
+def predict_price_direction(book, previous_net_order_flow=0, exclude_trader=None):
 
     X = extract_live_features(
         book,
-        previous_net_order_flow
+        previous_net_order_flow,
+        exclude_trader=exclude_trader
     )
 
     probabilities = model.predict_proba(X)[0]

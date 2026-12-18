@@ -21,8 +21,15 @@ def evaluate(checkpoint_path, data_path, sequence_length=None, batch_size=256):
     seq_len = sequence_length or cfg["sequence_length"]
     frame = pd.read_csv(data_path)
     _, _, test_df = split_episodes(frame, cfg["seed"])
-    mean, std = np.asarray(ckpt["mean"]), np.asarray(ckpt["std"])
-    ds = EpisodeSequenceDataset(test_df, FEATURE_COLUMNS, HORIZONS, seq_len, mean, std)
+    mean = np.asarray(ckpt["mean"], dtype=np.float32)
+    std = np.asarray(ckpt["std"], dtype=np.float32)
+    return_mean = np.asarray(ckpt["return_mean"], dtype=np.float32)
+    return_std = np.asarray(ckpt["return_std"], dtype=np.float32)
+
+    ds = EpisodeSequenceDataset(
+        test_df, FEATURE_COLUMNS, HORIZONS, seq_len,
+        mean, std, return_mean, return_std
+    )
     loader = DataLoader(ds, batch_size=batch_size, shuffle=False)
     model = MarketLabTransformer(
         len(FEATURE_COLUMNS), seq_len, cfg["d_model"], cfg["n_heads"],
@@ -43,8 +50,14 @@ def evaluate(checkpoint_path, data_path, sequence_length=None, batch_size=256):
             ], axis=1))
             true_dir.append(yd.numpy())
             true_ret.append(yr.numpy())
-    pred_dir, pred_ret = np.concatenate(all_dir), np.concatenate(all_ret)
-    y_dir, y_ret = np.concatenate(true_dir), np.concatenate(true_ret)
+        pred_dir = np.concatenate(all_dir)
+    pred_ret = np.concatenate(all_ret)
+    y_dir = np.concatenate(true_dir)
+    y_ret = np.concatenate(true_ret)
+
+    # Convert normalized returns back to original return units.
+    pred_ret = pred_ret * return_std + return_mean
+    y_ret = y_ret * return_std + return_mean
     rows = []
     for j, h in enumerate(HORIZONS):
         rows.append({

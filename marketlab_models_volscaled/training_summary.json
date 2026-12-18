@@ -1,0 +1,13 @@
+{
+  "best_epoch": 2,
+  "best_validation_loss": 0.5773810742246611,
+  "test_loss": 0.574899806556132,
+  "device": "cpu",
+  "train_sequences": 70901,
+  "validation_sequences": 15201,
+  "test_sequences": 15235,
+  "train_episodes": 350,
+  "validation_episodes": 75,
+  "test_episodes": 75,
+  "checkpoint": "marketlab_models_volscaled/marketlab_transformer_best.pt"
+}

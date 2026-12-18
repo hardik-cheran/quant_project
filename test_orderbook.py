@@ -493,6 +493,32 @@ class TestOrderBook(unittest.TestCase):
      print("Both-side market maker execution test passed!")
 
 
+    def test_excluding_market_maker_preserves_external_depth(self):
+        self.book.add_limit_buy(99, 10, "T1")
+        self.book.add_limit_buy(98, 20, "MM")
+        self.book.add_limit_sell(101, 10, "T2")
+        self.book.add_limit_sell(102, 20, "MM")
+
+        original_bid_depth = self.book.get_bid_depth()
+        original_ask_depth = self.book.get_ask_depth()
+
+        self.assertEqual(
+            self.book.get_bid_depth(exclude_trader="MM")[0]["quantity"],
+            10
+        )
+        self.assertEqual(
+            self.book.get_ask_depth(exclude_trader="MM")[0]["quantity"],
+            10
+        )
+
+        self.assertEqual(self.book.mid_price(exclude_trader="MM"), 100)
+        self.assertEqual(self.book.spread(exclude_trader="MM"), 2)
+
+        self.assertEqual(self.book.get_bid_depth(), original_bid_depth)
+        self.assertEqual(self.book.get_ask_depth(), original_ask_depth)
+        self.assertTrue(self.book.validate_order_book())
+
+
     def test_market_maker_stale_quote_inventory_safety(self):
      from OrderBook import MarketMaker
 

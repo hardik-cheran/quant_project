@@ -25,13 +25,14 @@ dataset = create_volatility_dataset(prices, window=20)
 X = dataset.drop(columns=["target_volatility"])
 y = dataset["target_volatility"]
 
-# 3. Chronological train/test split
+# 3. Chronological train/test split with a 20-observation embargo
 split = int(len(dataset) * 0.8)
+embargo = 20
 
-X_train = X.iloc[:split]
+X_train = X.iloc[:split - embargo]
 X_test = X.iloc[split:]
 
-y_train = y.iloc[:split]
+y_train = y.iloc[:split - embargo]
 y_test = y.iloc[split:]
 
 # 4. Train Random Forest
@@ -40,7 +41,7 @@ model = RandomForestRegressor(
     max_depth=5,
     min_samples_leaf=5,
     random_state=42,
-    n_jobs=-1
+    n_jobs=1
 )
 
 model.fit(X_train, y_train)

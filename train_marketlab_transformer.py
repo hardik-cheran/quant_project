@@ -35,15 +35,19 @@ class TrainConfig:
 
 
 class EpisodeSequenceDataset(Dataset):
-    def __init__(self, frame, features, horizons, seq_len, mean, std):
+    def __init__(self, frame, features, horizons, seq_len, mean, std,
+                 return_mean, return_std):
         self.x, self.y_dir, self.y_ret = [], [], []
         self.horizons = tuple(horizons)
+
         for _, group in frame.groupby("episode_id", sort=False):
             group = group.sort_values("time_step")
             raw = group[features].to_numpy(dtype=np.float32)
             x = (raw - mean) / std
             dirs = group[[f"direction_{h}" for h in horizons]].to_numpy(dtype=np.int64)
             rets = group[[f"future_return_{h}" for h in horizons]].to_numpy(dtype=np.float32)
+            rets = (rets - return_mean) / return_std
+
             for end in range(seq_len - 1, len(group)):
                 start = end - seq_len + 1
                 if not np.isfinite(x[start:end+1]).all() or not np.isfinite(rets[end]).all():
@@ -51,8 +55,10 @@ class EpisodeSequenceDataset(Dataset):
                 self.x.append(x[start:end+1])
                 self.y_dir.append(dirs[end])
                 self.y_ret.append(rets[end])
+
         if not self.x:
             raise ValueError("No sequence samples created; reduce sequence length or generate more data.")
+
         self.x = torch.tensor(np.asarray(self.x), dtype=torch.float32)
         self.y_dir = torch.tensor(np.asarray(self.y_dir), dtype=torch.long)
         self.y_ret = torch.tensor(np.asarray(self.y_ret), dtype=torch.float32)
@@ -130,12 +136,27 @@ def main(config: TrainConfig):
     std = np.nanstd(train_values, axis=0)
     std[~np.isfinite(std) | (std < 1e-8)] = 1.0
     mean[~np.isfinite(mean)] = 0.0
-    train_ds = EpisodeSequenceDataset(train_df, FEATURE_COLUMNS, HORIZONS,
-                                      config.sequence_length, mean, std)
-    val_ds = EpisodeSequenceDataset(val_df, FEATURE_COLUMNS, HORIZONS,
-                                    config.sequence_length, mean, std)
-    test_ds = EpisodeSequenceDataset(test_df, FEATURE_COLUMNS, HORIZONS,
-                                     config.sequence_length, mean, std)
+        # Fit return-target normalization on training episodes only.
+    return_columns = [f"future_return_{h}" for h in HORIZONS]
+    return_values = train_df[return_columns].to_numpy(dtype=np.float64)
+
+    return_mean = np.nanmean(return_values, axis=0)
+    return_std = np.nanstd(return_values, axis=0)
+
+    return_mean[~np.isfinite(return_mean)] = 0.0
+    return_std[~np.isfinite(return_std) | (return_std < 1e-8)] = 1.0
+    train_ds = EpisodeSequenceDataset(
+        train_df, FEATURE_COLUMNS, HORIZONS, config.sequence_length,
+        mean, std, return_mean, return_std
+    )
+    val_ds = EpisodeSequenceDataset(
+        val_df, FEATURE_COLUMNS, HORIZONS, config.sequence_length,
+        mean, std, return_mean, return_std
+    )
+    test_ds = EpisodeSequenceDataset(
+        test_df, FEATURE_COLUMNS, HORIZONS, config.sequence_length,
+        mean, std, return_mean, return_std
+    )
     train_loader = DataLoader(train_ds, batch_size=config.batch_size,
                               shuffle=True, num_workers=config.num_workers)
     val_loader = DataLoader(val_ds, batch_size=config.batch_size,
@@ -172,7 +193,8 @@ def main(config: TrainConfig):
                 "horizons": HORIZONS,
                 "mean": mean.tolist(), "std": std.tolist(),
                 "config": asdict(config),
-                "best_validation_loss": best_val,
+                "best_validation_loss": best_val, "return_mean": return_mean.tolist(),
+                "return_std": return_std.tolist(),
             }, best_path)
         else:
             stale += 1

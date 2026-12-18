@@ -25,7 +25,11 @@ def run_baselines(data_path, output_dir="marketlab_models", seed=42):
     for horizon in HORIZONS:
         target = f"direction_{horizon}"
         tr = train.dropna(subset=[target])
-        te = test.dropna(subset=[target])
+        te = test.dropna(subset=[target]).copy()
+
+        # Match the Transformer's sequence alignment:
+        # only evaluate rows with at least 32 observations in the episode.
+        te = te[te.groupby("episode_id").cumcount() >= 31]
         X_train = tr[FEATURE_COLUMNS].astype(float)
         y_train = tr[target].astype(int)
         X_test = te[FEATURE_COLUMNS].astype(float)
@@ -45,7 +49,7 @@ def run_baselines(data_path, output_dir="marketlab_models", seed=42):
                 ("model", RandomForestClassifier(
                     n_estimators=300, max_depth=8, min_samples_leaf=8,
                     class_weight="balanced_subsample", random_state=seed,
-                    n_jobs=-1
+                    n_jobs=1
                 ))
             ])
         }

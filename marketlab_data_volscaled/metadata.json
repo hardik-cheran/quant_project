@@ -1,0 +1,91 @@
+{
+  "episodes": 500,
+  "rows": 116837,
+  "steps_per_episode": 256,
+  "features": [
+    "mid_price_deviation",
+    "spread_pct",
+    "order_book_imbalance",
+    "bid_depth_5_log",
+    "ask_depth_5_log",
+    "depth_imbalance",
+    "return_1",
+    "return_5",
+    "return_10",
+    "previous_net_order_flow_norm",
+    "realized_volatility_10",
+    "trade_count_10",
+    "signed_trade_volume_10",
+    "bid_price_offset_1",
+    "bid_price_offset_2",
+    "bid_price_offset_3",
+    "bid_price_offset_4",
+    "bid_price_offset_5",
+    "ask_price_offset_1",
+    "ask_price_offset_2",
+    "ask_price_offset_3",
+    "ask_price_offset_4",
+    "ask_price_offset_5",
+    "bid_quantity_log_1",
+    "bid_quantity_log_2",
+    "bid_quantity_log_3",
+    "bid_quantity_log_4",
+    "bid_quantity_log_5",
+    "ask_quantity_log_1",
+    "ask_quantity_log_2",
+    "ask_quantity_log_3",
+    "ask_quantity_log_4",
+    "ask_quantity_log_5"
+  ],
+  "horizons": [
+    1,
+    5,
+    10,
+    20
+  ],
+  "regimes": {
+    "quiet": {
+      "volatility": 0.15,
+      "liquidity": 4,
+      "drift": 0.0,
+      "informed": 0.35
+    },
+    "normal": {
+      "volatility": 0.5,
+      "liquidity": 2,
+      "drift": 0.0,
+      "informed": 0.5
+    },
+    "volatile": {
+      "volatility": 1.0,
+      "liquidity": 2,
+      "drift": 0.0,
+      "informed": 0.65
+    },
+    "illiquid": {
+      "volatility": 0.65,
+      "liquidity": 1,
+      "drift": 0.0,
+      "informed": 0.6
+    },
+    "buy_trend": {
+      "volatility": 0.45,
+      "liquidity": 3,
+      "drift": 0.12,
+      "informed": 0.65
+    },
+    "sell_trend": {
+      "volatility": 0.45,
+      "liquidity": 3,
+      "drift": -0.12,
+      "informed": 0.65
+    },
+    "mean_revert": {
+      "volatility": 0.55,
+      "liquidity": 3,
+      "drift": 0.0,
+      "informed": 0.45
+    }
+  },
+  "source": "MarketLab synthetic simulator; not real market data"
+}

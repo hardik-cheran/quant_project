@@ -13,6 +13,12 @@ class MarketLabPredictor:
         self.horizons = tuple(self.checkpoint["horizons"])
         self.mean = np.asarray(self.checkpoint["mean"], dtype=np.float32)
         self.std = np.asarray(self.checkpoint["std"], dtype=np.float32)
+        self.return_mean = np.asarray(
+            self.checkpoint["return_mean"], dtype=np.float32
+        )
+        self.return_std = np.asarray(
+            self.checkpoint["return_std"], dtype=np.float32
+        )
         self.seq_len = int(cfg["sequence_length"])
         self.model = MarketLabTransformer(
             len(self.features), self.seq_len, cfg["d_model"], cfg["n_heads"],
@@ -42,6 +48,10 @@ class MarketLabPredictor:
                 "probability_down": float(probs[0]),
                 "probability_flat": float(probs[1]),
                 "probability_up": float(probs[2]),
-                "predicted_return": float(out["returns"][str(h)][0].cpu()),
+                                "predicted_return": float(
+                    out["returns"][str(h)][0].cpu() * self.return_std[
+                        self.horizons.index(h)
+                    ] + self.return_mean[self.horizons.index(h)]
+                ),
             }
         return result

@@ -755,91 +755,105 @@ class OrderBook:
 
      return min(prices) if prices else None
     
-    def mid_price(self):
-        best_bid = self.best_bid()
-        best_ask = self.best_ask()
+    
+    def mid_price(self, exclude_trader=None):
+        best_bid = (
+            self.best_bid_excluding(exclude_trader)
+            if exclude_trader is not None
+            else self.best_bid()
+        )
+        best_ask = (
+            self.best_ask_excluding(exclude_trader)
+            if exclude_trader is not None
+            else self.best_ask()
+        )
+
         if best_bid is not None and best_ask is not None:
-            return (best_bid + best_ask)/2
+            return (best_bid + best_ask) / 2
         return None
 
-    def spread(self):
-        if not self.bids or not self.asks:
-            return None
-        return self.best_ask() - self.best_bid()
-
-
-    def get_bid_depth(self):
-
-     bid_depth = []
-
-     cumulative_quantity = 0
-
-     for price in sorted(self.bids.keys(), reverse=True):
-
-        quantity = sum(
-            order.quantity
-            for order in self.bids[price]
+    def spread(self, exclude_trader=None):
+        best_bid = (
+            self.best_bid_excluding(exclude_trader)
+            if exclude_trader is not None
+            else self.best_bid()
+        )
+        best_ask = (
+            self.best_ask_excluding(exclude_trader)
+            if exclude_trader is not None
+            else self.best_ask()
         )
 
-        cumulative_quantity += quantity
+        if best_bid is not None and best_ask is not None:
+            return best_ask - best_bid
+        return None
 
-        bid_depth.append({
-            "price": price,
-            "quantity": quantity,
-            "cumulative_quantity": cumulative_quantity
-        })
+    def get_bid_depth(self, exclude_trader=None):
+        bid_depth = []
+        cumulative_quantity = 0
 
-     return bid_depth
+        for price in sorted(self.bids.keys(), reverse=True):
+            quantity = sum(
+                order.quantity
+                for order in self.bids[price]
+                if order.trader_id != exclude_trader
+            )
+            if quantity == 0:
+                continue
 
+            cumulative_quantity += quantity
+            bid_depth.append({
+                "price": price,
+                "quantity": quantity,
+                "cumulative_quantity": cumulative_quantity
+            })
 
-    def get_ask_depth(self):
+        return bid_depth
 
-     ask_depth = []
+    def get_ask_depth(self, exclude_trader=None):
+        ask_depth = []
+        cumulative_quantity = 0
 
-     cumulative_quantity = 0
+        for price in sorted(self.asks.keys()):
+            quantity = sum(
+                order.quantity
+                for order in self.asks[price]
+                if order.trader_id != exclude_trader
+            )
+            if quantity == 0:
+                continue
 
-     for price in sorted(self.asks.keys()):
+            cumulative_quantity += quantity
+            ask_depth.append({
+                "price": price,
+                "quantity": quantity,
+                "cumulative_quantity": cumulative_quantity
+            })
 
-        quantity = sum(
-            order.quantity
-            for order in self.asks[price]
+        return ask_depth
+
+    def get_market_depth(self, exclude_trader=None):
+        return {
+            "bids": self.get_bid_depth(exclude_trader),
+            "asks": self.get_ask_depth(exclude_trader)
+        }
+
+    def get_order_book_imbalance(self, exclude_trader=None):
+        bid_quantity = sum(
+            level["quantity"]
+            for level in self.get_bid_depth(exclude_trader)
+        )
+        ask_quantity = sum(
+            level["quantity"]
+            for level in self.get_ask_depth(exclude_trader)
         )
 
-        cumulative_quantity += quantity
+        total_quantity = bid_quantity + ask_quantity
 
-        ask_depth.append({
-            "price": price,
-            "quantity": quantity,
-            "cumulative_quantity": cumulative_quantity
-        })
+        if total_quantity == 0:
+            return 0
 
-     return ask_depth
-
-    def get_market_depth(self):
-
-     return {
-        "bids": self.get_bid_depth(),
-        "asks": self.get_ask_depth()
-    }
-
-    def get_order_book_imbalance(self):
-
-     bid_quantity = sum(
-        level["quantity"]
-        for level in self.get_bid_depth()
-    )
-
-     ask_quantity = sum(
-        level["quantity"]
-        for level in self.get_ask_depth()
-    )
-
-     total_quantity = bid_quantity + ask_quantity
-
-     if total_quantity == 0:
-        return 0
-
-     return (bid_quantity - ask_quantity) / total_quantity
+        return (bid_quantity - ask_quantity) / total_quantity
 
     def estimate_sigma(self):
 
@@ -1355,12 +1369,15 @@ def run_avellaneda_stoikov_simulation(scenario, gamma=0.1, k=1.5, max_inventory=
 
         # Predict price direction before this step's trading
         # Predict price direction before this step's trading
-        if (len(book.reference_price_history) >= 11 and book.mid_price() is not None):
-
+        if (
+    len(book.reference_price_history) >= 11
+    and book.mid_price(exclude_trader=mm.trader_id) is not None
+):
          prediction = predict_price_direction(
-        book,
-        previous_net_order_flow=previous_net_order_flow
-    )
+    book,
+    previous_net_order_flow=previous_net_order_flow,
+    exclude_trader=mm.trader_id
+)
 
          prediction_record = {
         "prediction_time": t,
@@ -1591,9 +1608,21 @@ def generate_shared_scenario(seed=42, volatility = 0.5, liquidity_multiplier=1):
 
     return scenario
 
-def run_strategy_comparison(gamma=0.1, k=1.5, max_inventory=20, volatility=0.5, liquidity_multiplier=1,  volatility_method="ROLLING"):
+def run_strategy_comparison(
+    gamma=0.1,
+    k=1.5,
+    max_inventory=20,
+    volatility=0.5,
+    liquidity_multiplier=1,
+    volatility_method="ROLLING",
+    seed=42
+):
     print("\n========== MARKETLAB STRATEGY COMPARISON ==========")
-    scenario = generate_shared_scenario(seed=42, volatility=volatility, liquidity_multiplier=liquidity_multiplier)
+    scenario = generate_shared_scenario(
+    seed=seed,
+    volatility=volatility,
+    liquidity_multiplier=liquidity_multiplier
+)
     print("\nRunning Avellaneda-Stoikov Strategy...")
     as_results = run_avellaneda_stoikov_simulation(scenario, gamma=gamma, k=k, max_inventory=max_inventory, plot=False, volatility_method=volatility_method)
     print("\nRunning Fixed-Spread Strategy...")
@@ -1628,14 +1657,177 @@ def run_market_conditions_experiment(gamma=0.1, k=1.5, max_inventory=20, volatil
 
     return results
 
-if __name__ == "__main__":
 
-    for method in ["ROLLING", "EWMA", "GARCH"]:
-     print(f"\n========== {method} ==========")
+def run_multi_seed_experiment(
+    seeds,
+    k_values=(0.75, 0.95, 1.15, 1.35, 1.5, 1.75, 2.0),
+    gamma=0.1,
+    max_inventory=20,
+    volatility=0.5,
+    liquidity_multiplier=1,
+    volatility_method="ROLLING"
+):
+    import pandas as pd
 
-     results = run_strategy_comparison(
-        volatility_method=method
+    rows = []
+
+    for seed in seeds:
+        for k_value in k_values:
+            comparison = run_strategy_comparison(
+                gamma=gamma,
+                k=k_value,
+                max_inventory=max_inventory,
+                volatility=volatility,
+                liquidity_multiplier=liquidity_multiplier,
+                volatility_method=volatility_method,
+                seed=seed
+            )
+
+            as_result = comparison["Avellaneda-Stoikov"]
+            fixed_result = comparison["Fixed-Spread"]
+
+            rows.append({
+                "seed": seed,
+                "k": k_value,
+                "as_pnl": as_result["final_pnl"],
+                "as_drawdown": as_result["max_drawdown"],
+                "as_max_inventory": as_result["max_inventory"],
+                "fixed_pnl": fixed_result["final_pnl"],
+                "fixed_drawdown": fixed_result["max_drawdown"],
+                "fixed_max_inventory": fixed_result["max_inventory"]
+            })
+
+    return pd.DataFrame(rows)
+
+
+def calibrate_and_evaluate_market_maker():
+    import contextlib
+    import io
+
+    train_seeds = range(0, 50)
+    validation_seeds = range(50, 75)
+    test_seeds = range(75, 100)
+
+    k_values = (0.75, 0.95, 1.15, 1.35, 1.5, 1.75, 2.0)
+
+    print("\nRunning training-seed calibration...")
+
+    with contextlib.redirect_stdout(io.StringIO()):
+        train_results = run_multi_seed_experiment(
+            seeds=train_seeds,
+            k_values=k_values
+        )
+
+    calibration = (
+        train_results.groupby("k")["as_pnl"]
+        .agg(["mean", "std"])
+        .sort_values("mean", ascending=False)
     )
 
-     print("AS P&L:", results["Avellaneda-Stoikov"]["final_pnl"])
-     print("Fixed P&L:", results["Fixed-Spread"]["final_pnl"])
+    best_k = float(calibration.index[0])
+
+    print("\nTraining calibration results:")
+    print(calibration)
+    print(f"\nSelected k: {best_k}")
+
+    print("\nEvaluating on validation seeds...")
+
+    with contextlib.redirect_stdout(io.StringIO()):
+        validation_results = run_multi_seed_experiment(
+            seeds=validation_seeds,
+            k_values=(best_k,)
+        )
+
+    print("\nEvaluating on unseen test seeds...")
+
+    with contextlib.redirect_stdout(io.StringIO()):
+        test_results = run_multi_seed_experiment(
+            seeds=test_seeds,
+            k_values=(best_k,)
+        )
+
+            # Compare all strategies using the selected k only
+    selected_train = train_results[
+    train_results["k"] == best_k
+].copy()
+
+    datasets = [
+    ("TRAINING", selected_train),
+    ("VALIDATION", validation_results),
+    ("UNSEEN TEST", test_results)
+]
+
+    print("\n========== RISK-ADJUSTED COMPARISON ==========")
+
+    for name, results in datasets:
+        as_mean = results["as_pnl"].mean()
+        as_std = results["as_pnl"].std()
+        fixed_mean = results["fixed_pnl"].mean()
+        fixed_std = results["fixed_pnl"].std()
+
+        as_ratio = as_mean / as_std if as_std > 0 else float("nan")
+        fixed_ratio = (
+        fixed_mean / fixed_std
+        if fixed_std > 0 else float("nan")
+    )
+
+        paired_wins = (
+        results["as_pnl"] > results["fixed_pnl"]
+    ).sum()
+
+        print(f"\n{name}")
+        print(f"A-S mean P&L: {as_mean:.2f}")
+        print(f"Fixed mean P&L: {fixed_mean:.2f}")
+        print(f"A-S P&L/std ratio: {as_ratio:.3f}")
+        print(f"Fixed P&L/std ratio: {fixed_ratio:.3f}")
+        print(
+        f"A-S beats fixed spread: "
+        f"{paired_wins}/{len(results)} seeds "
+        f"({100 * paired_wins / len(results):.1f}%)"
+    )
+        print(
+        f"Mean paired P&L advantage: "
+        f"{(results['as_pnl'] - results['fixed_pnl']).mean():.2f}"
+    )
+
+    for name, results in [
+        ("VALIDATION", validation_results),
+        ("UNSEEN TEST", test_results)
+    ]:
+        print(f"\n========== {name} RESULTS ==========")
+
+        print(
+            results[
+                ["as_pnl", "as_drawdown", "as_max_inventory",
+                 "fixed_pnl", "fixed_drawdown", "fixed_max_inventory"]
+            ].agg(["mean", "std", "min", "max"]).round(3)
+        )
+
+        print(
+            "A-S profitable seeds:",
+            int((results["as_pnl"] > 0).sum()),
+            "/",
+            len(results)
+        )
+
+        print(
+            "Fixed profitable seeds:",
+            int((results["fixed_pnl"] > 0).sum()),
+            "/",
+            len(results)
+        )
+
+    return {
+        "best_k": best_k,
+        "calibration": calibration,
+        "train_results": train_results,
+        "validation_results": validation_results,
+        "test_results": test_results
+    }
+
+
+if __name__ == "__main__":
+    results = calibrate_and_evaluate_market_maker()
+
+    print("\n========== FINAL SELECTED PARAMETER ==========")
+    print("Best k:", results["best_k"])
