@@ -15,6 +15,14 @@ from volatility_models import (
     GARCH11Model
 )
 
+def prediction_horizon_reached(prediction_time, current_time, horizon=10):
+    """
+    Predictions are made before the current step's price update.
+    Therefore, the current step counts as the first future update.
+    """
+    future_updates = current_time - prediction_time + 1
+    return future_updates >= horizon
+
 random.seed(42)  #for reproducibility
 class RandomTrader:
     def __init__(self, trader_id, seed=42):
@@ -1391,7 +1399,7 @@ def run_avellaneda_stoikov_simulation(scenario, gamma=0.1, k=1.5, max_inventory=
         book.reference_price_history.append(market_price)
         # Evaluate predictions after 10 simulation steps
         for record in pending_predictions[:]:
-         if t - record["prediction_time"] >= 10:
+         if prediction_horizon_reached(record["prediction_time"], t, 10):
           actual_price = float(market_price)
           base_price = record["base_price"]
 

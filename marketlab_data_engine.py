@@ -255,7 +255,7 @@ def generate_episode(seed: int, steps: int = 256,
     for horizon in HORIZONS:
         returns, directions = [], []
         for row in df.itertuples():
-            future_idx = int(row.time_step) + horizon
+            future_idx = int(row.time_step) - 1 + horizon
             if future_idx >= len(prices):
                 returns.append(np.nan)
                 directions.append(np.nan)
