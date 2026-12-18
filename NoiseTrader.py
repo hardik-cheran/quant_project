@@ -160,10 +160,10 @@ class NoiseTrader:
        selection_draw = (event["maintenance_order_draw"] if event is not None else None)
 
       if probability < 0.1:
-        self.reprice_random_order(book)
+        self.reprice_random_order(book, selection_draw)
 
       elif probability < 0.3:
-        self.cancel_random_order(book)
+        self.cancel_random_order(book, selection_draw)
 
      if event is not None:
         quantity = event["quantity"]
