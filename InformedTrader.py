@@ -37,6 +37,7 @@ class InformedTrader:
         if self.inventory > 0 and difference < -self.threshold:
          quantity = min(self.inventory, 3 * int(book.lot_size))
          print(f"{self.trader_id} reducing LONG position by selling {quantity}")
+         self.last_action = "MARKET_SELL"
          return book.market_sell(self.trader_id, quantity)
 
         elif self.inventory < 0 and difference > self.threshold:
