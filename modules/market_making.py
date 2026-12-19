@@ -1,16 +1,13 @@
 import streamlit as st
 import pandas as pd
 from OrderBook import (MarketMaker, run_avellaneda_stoikov_simulation, generate_shared_scenario,run_strategy_comparison, run_market_conditions_experiment)
-st.success("MarketMaker imported successfully!")
+
 
 def save_market_parameter(name):
     st.session_state[f"saved_{name}"] = st.session_state[f"mm_{name}"]
 
 def render():
-    st.write(
-    "DEBUG — Simulation results saved:",
-    "mm_simulation_results" in st.session_state
-)
+
     st.title("Market Making")
     st.write("Explore how market makers provide liquidity and manage inventory.")
     mm = MarketMaker("USER_MM")
@@ -131,12 +128,12 @@ def render():
         max_inventory=max_inventory_value,
         plot=False, volatility_method=volatility_method
     )
-     st.write("SAVED:", "mm_simulation_results" in st.session_state)
+
 
     if "mm_simulation_results" in st.session_state:
       results = st.session_state["mm_simulation_results"]
 
-      
+
       st.success("Simulation completed!")
       st.metric("Final P&L", f"{results['final_pnl']:.2f}")
 
@@ -163,7 +160,7 @@ def render():
 
        st.metric("Prediction Confidence", f"{latest['confidence']:.2%}")
 
-       st.write(f"Predictions generated: {len(predictions)}")
+
 
        if evaluated_predictions:
         correct = sum(
@@ -320,7 +317,7 @@ def render():
      use_container_width=True
 )
 
-     
+
      st.subheader("Strategy Performance Comparison")
 
      as_history = as_results["history"]
@@ -447,7 +444,7 @@ def render():
         st.session_state["mm_experiment_results"] = run_market_conditions_experiment(
             gamma=gamma_value,
             k=k_value,
-            max_inventory=max_inventory_value, 
+            max_inventory=max_inventory_value,
             volatility_method=volatility_method
         )
 
@@ -467,7 +464,7 @@ def render():
 
      st.dataframe(df, use_container_width=True)
 
-     
+
 # Comparison Charts
 
      chart_metrics = [("Final P&L", "Final P&L Across Market Conditions"), ("Maximum Inventory", "Maximum Inventory Across Market Conditions"), ("Maximum Drawdown", "Maximum Drawdown Across Market Conditions")]
@@ -509,7 +506,7 @@ def render():
       else:
         st.info("Both strategies achieved the same final P&L.")
 
-     
+
      st.divider()
      st.subheader("Overall Strategy Performance")
 
@@ -545,7 +542,7 @@ def render():
       col2.metric("Average Final P&L", f"{sum(pnls)/len(pnls):.2f}")
       col3.metric("Average Drawdown", f"{sum(drawdowns)/len(drawdowns):.2f}")
 
-     
+
      st.divider()
 
      st.title("Market Making Learning Centre")
@@ -772,7 +769,7 @@ the simulator.
       with better information about future prices.
     """)
 
-   
+
     st.divider()
 
     st.title("Guided Experiments")
