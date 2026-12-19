@@ -145,7 +145,7 @@ class OrderBook:
         )
 
      return True
-    
+
     def validate_order_book(self):
 
      active_orders = {}
@@ -207,8 +207,8 @@ class OrderBook:
 
      return True
 
- 
-    def add_limit_buy(self, price, quantity, trader_id):
+
+    def add_limit_buy(self, price, quantity, trader_id, verbose=False):
 
      self.validate_price(price)
      self.validate_quantity(quantity)
@@ -245,7 +245,7 @@ class OrderBook:
 
         # Self-trade prevention
         if oldest_order.trader_id == trader_id:
-            print("Self-trade prevention: incoming buy order canceled")
+            simulation_log(verbose, "Self-trade prevention: incoming buy order canceled")
 
             order.status = "CANCELED"
 
@@ -269,7 +269,7 @@ class OrderBook:
             oldest_order.quantity
         )
 
-        print(f"TRADE: {traded_quantity} @ {best_ask}")
+        simulation_log(verbose, f"TRADE: {traded_quantity} @ {best_ask}")
 
         self.record_trade(
             best_ask,
@@ -340,7 +340,7 @@ class OrderBook:
     }
 
 
-    def add_limit_sell(self, price, quantity, trader_id):
+    def add_limit_sell(self, price, quantity, trader_id, verbose=False):
 
      self.validate_price(price)
      self.validate_quantity(quantity)
@@ -376,7 +376,7 @@ class OrderBook:
 
         # Self-trade prevention
         if oldest_order.trader_id == trader_id:
-            print("Self-trade prevention: incoming sell order canceled")
+            simulation_log(verbose, "Self-trade prevention: incoming sell order canceled")
 
             order.status = "CANCELED"
 
@@ -400,7 +400,7 @@ class OrderBook:
             oldest_order.quantity
         )
 
-        print(f"TRADE: {traded_quantity} @ {best_bid}")
+        simulation_log(verbose, f"TRADE: {traded_quantity} @ {best_bid}")
 
         self.record_trade(
             best_bid,
@@ -470,7 +470,7 @@ class OrderBook:
         "status": order.status
     }
 
-    
+
     def market_buy(self, trader_id, quantity):
      self.validate_quantity(quantity)
 
@@ -545,9 +545,9 @@ class OrderBook:
         "average_execution_price": average_price,
         "executions": executions
     }
-    
-    
-    
+
+
+
     def market_sell(self, trader_id, quantity):
      self.validate_quantity(quantity)
 
@@ -719,7 +719,7 @@ class OrderBook:
 
      mm.inventory = new_inv
 
-                      
+
     def best_bid(self):
         while self.bid_heap:
             price = -self.bid_heap[0]
@@ -735,7 +735,7 @@ class OrderBook:
                 return price
             heapq.heappop(self.ask_heap)
         return None
-    
+
     def best_bid_excluding(self, trader_id):
      prices = [
         price
@@ -754,8 +754,8 @@ class OrderBook:
     ]
 
      return min(prices) if prices else None
-    
-    
+
+
     def mid_price(self, exclude_trader=None):
         best_bid = (
             self.best_bid_excluding(exclude_trader)
@@ -890,7 +890,7 @@ class OrderBook:
 
      return variance ** 0.5
 
-    
+
 class MarketMaker:
     def __init__(self,trader_id,):
         self.trader_id = trader_id
@@ -962,9 +962,9 @@ class MarketMaker:
         raise ValueError(
             f"Unknown volatility method: {self.volatility_method}"
         )
-    
-    
-    def step(self, book, current_time, terminal_time):
+
+
+    def step(self, book, current_time, terminal_time, verbose=False):
 
      if terminal_time <= 0:
         raise ValueError("terminal_time must be positive")
@@ -999,7 +999,7 @@ class MarketMaker:
     # Estimate volatility
      sigma_pct = self.estimate_volatility(book)
      sigma = sigma_pct * mid
- 
+
     # Remaining time
      tau = max(terminal_time - current_time, 0)/terminal_time
 
@@ -1017,7 +1017,7 @@ class MarketMaker:
 
      raw_buy_price = r - spread / 2
      raw_sell_price = r + spread / 2
- 
+
      buy_price = round(raw_buy_price / tick_size) * tick_size
      sell_price = round(raw_sell_price / tick_size) * tick_size
 
@@ -1033,7 +1033,7 @@ class MarketMaker:
 
      if best_bid is not None:
       sell_price = max(sell_price, best_bid + tick_size)
-        
+
      # Final tick-size normalization
      buy_price = round(round(buy_price / tick_size) * tick_size, 8)
      sell_price = round(round(sell_price / tick_size) * tick_size, 8)
@@ -1074,22 +1074,21 @@ class MarketMaker:
      buy_quantity = int(min(quote_lots, buy_lots) * lot_size)
      sell_quantity = int(min(quote_lots, sell_lots) * lot_size)
 
-    # Place market-maker quotes
-     print("MM placing quotes")
-
+     # Place market-maker quotes
      if buy_quantity > 0:
         buy_report = book.add_limit_buy(
-            buy_price, buy_quantity, self.trader_id
-        )
+        buy_price, buy_quantity, self.trader_id, verbose=verbose
+)
         self.buy_order_id = buy_report["order_id"]
 
      if sell_quantity > 0:
         sell_report = book.add_limit_sell(
-            sell_price, sell_quantity, self.trader_id
+            sell_price, sell_quantity, self.trader_id, verbose=verbose
         )
         self.sell_order_id = sell_report["order_id"]
 
-     print(
+     simulation_log(
+        verbose,
         f"Time: {current_time}",
         f"Inventory: {self.inventory}",
         f"Mid: {mid}",
@@ -1130,9 +1129,13 @@ def calculate_net_order_flow(reports):
 
     return net_flow
 
-def run_fixed_spread_simulation(scenario, plot = True):
+def simulation_log(verbose, *args, **kwargs):
+    if verbose:
+        print(*args, **kwargs)
 
-    print("\nStarting Fixed-Spread Market-Making Simulation\n")
+def run_fixed_spread_simulation(scenario, plot = True, verbose = False):
+
+    simulation_log(verbose, "\nStarting Fixed-Spread Market-Making Simulation\n")
 
     # Create a fresh order book
     book = OrderBook(tick_size=0.05, lot_size=10)
@@ -1182,12 +1185,12 @@ def run_fixed_spread_simulation(scenario, plot = True):
     # Simulate 100 trading periods
     for t in range(1, 101):
 
-     print(f"\n========== TIME STEP {t} ==========")
-     print("Reference market price:", market_price)
+     simulation_log(verbose, f"\n========== TIME STEP {t} ==========")
+     simulation_log(verbose, "Reference market price:", market_price)
     # Update fundamental fair value
      event = scenario[t-1]
      fair_value = update_fair_value(fair_value, change=event["fair_value_change"])
-     print("Fundamental fair value:", fair_value)
+     simulation_log(verbose, "Fundamental fair value:", fair_value)
     # Cancel previous external quotes
      if external_bid_id is not None:
         book.cancel_order(external_bid_id, "T1")
@@ -1234,8 +1237,8 @@ def run_fixed_spread_simulation(scenario, plot = True):
 
      book.reference_price_history.append(market_price)
 
-     print("Net order flow:", net_order_flow)
-     print("Updated reference market price:", market_price)
+     simulation_log(verbose, "Net order flow:", net_order_flow)
+     simulation_log(verbose, "Updated reference market price:", market_price)
 
     # Update fixed-spread market maker
      fixed_mm.step(book)
@@ -1271,7 +1274,7 @@ def run_fixed_spread_simulation(scenario, plot = True):
         "reference_price": market_price
     })
 
-     print("Fixed MM P&L:", total_pnl)
+     simulation_log(verbose, "Fixed MM P&L:", total_pnl)
 
      # Extract P&L history
     pnl_values = [item["total_pnl"] for item in history]
@@ -1286,20 +1289,20 @@ def run_fixed_spread_simulation(scenario, plot = True):
       max_drawdown = max(max_drawdown, drawdown)
 
 # Print summary
-    print("\n========== FIXED-SPREAD SIMULATION SUMMARY ==========")
+    simulation_log(verbose, "\n========== FIXED-SPREAD SIMULATION SUMMARY ==========")
 
-    print("Final P&L:", pnl_values[-1])
+    simulation_log(verbose, "Final P&L:", pnl_values[-1])
 
-    print("Maximum inventory:", max(abs(item["inventory"]) for item in history))
+    simulation_log(verbose, "Maximum inventory:", max(abs(item["inventory"]) for item in history))
 
-    print("Minimum P&L:", min(pnl_values))
-    print("Maximum P&L:", max(pnl_values))
-    print("Maximum P&L Drawdown:", max_drawdown)
+    simulation_log(verbose, "Minimum P&L:", min(pnl_values))
+    simulation_log(verbose, "Maximum P&L:", max(pnl_values))
+    simulation_log(verbose, "Maximum P&L Drawdown:", max_drawdown)
     return {"final_pnl": pnl_values[-1],"max_inventory": max(abs(item["inventory"]) for item in history),"min_pnl": min(pnl_values),"max_pnl": max(pnl_values), "max_drawdown": max_drawdown, "history": history}
 
-def run_avellaneda_stoikov_simulation(scenario, gamma=0.1, k=1.5, max_inventory=20, plot = True,volatility_method="ROLLING"):
+def run_avellaneda_stoikov_simulation(scenario, gamma=0.1, k=1.5, max_inventory=20, plot = True,volatility_method="ROLLING", verbose=False):
 
-    print("\nStarting Avellaneda-Stoikov Market-Making Simulation\n")
+    simulation_log(verbose, "\nStarting Avellaneda-Stoikov Market-Making Simulation\n")
 
     book = OrderBook(tick_size=0.05, lot_size=10)
 
@@ -1331,24 +1334,24 @@ def run_avellaneda_stoikov_simulation(scenario, gamma=0.1, k=1.5, max_inventory=
     external_bid_id = None
     external_ask_id = None
 
-    print("\nStarting market-making simulation\n")
+    simulation_log(verbose, "\nStarting market-making simulation\n")
     market_price = 100
     fair_value = 100.0
     book.reference_price_history.append(market_price)
 
 
     # Initial quotes
-    mm.step(book, current_time=0, terminal_time=100)
+    mm.step(book, current_time=0, terminal_time=100, verbose=verbose)
 
     # Simulate 100 trading periods
     for t in range(1, 101):
         start_trade_index = len(book.trade_history)
-        print(f"\n========== TIME STEP {t} ==========")
+        simulation_log(verbose, f"\n========== TIME STEP {t} ==========")
 
-        print("Reference market price:", market_price)
+        simulation_log(verbose, "Reference market price:", market_price)
         event = scenario[t-1]
         fair_value = update_fair_value(fair_value, change = event["fair_value_change"])
-        print("Fundamental fair value:", fair_value)
+        simulation_log(verbose, "Fundamental fair value:", fair_value)
         # Cancel previous external quotes
         if external_bid_id is not None:
          book.cancel_order(external_bid_id, "T1")
@@ -1391,11 +1394,9 @@ def run_avellaneda_stoikov_simulation(scenario, gamma=0.1, k=1.5, max_inventory=
          pending_predictions.append(prediction_record)
          predictions_by_time[t] = prediction_record
 
-         print(
-        f"ML Prediction: {prediction['direction']} | "
-        f"UP: {prediction['probability_up']:.2%} | "
-        f"DOWN: {prediction['probability_down']:.2%}"
-    )
+         simulation_log(verbose, f"ML Prediction: {prediction['direction']} | "
+                                f"UP: {prediction['probability_up']:.2%} | "
+                                f"DOWN: {prediction['probability_down']:.2%}")
 
         # Alternate between external buying and selling
         # Select a random noise trader
@@ -1405,15 +1406,17 @@ def run_avellaneda_stoikov_simulation(scenario, gamma=0.1, k=1.5, max_inventory=
         report = trader.step(book,event)
         it_report = informed_trader.step(book, fair_value)
         if it_report is not None:
-         print("IT1 execution:", it_report)
-         print("IT1 inventory:", informed_trader.inventory)
+         simulation_log(verbose, "IT1 execution:", it_report)
+         simulation_log(verbose, "IT1 inventory:", informed_trader.inventory)
 
-        print("Execution:", report)
+        simulation_log(verbose, "Execution:", report)
 
         reports = [ (trader.trader_id, report, trader.last_action),   (informed_trader.trader_id, it_report, informed_trader.last_action)]
         net_order_flow = calculate_net_order_flow(reports)
         market_price = update_market_price(market_price, net_order_flow, noise = event["market_noise"])
         book.reference_price_history.append(market_price)
+        simulation_log(verbose, "Net order flow:", net_order_flow)
+        simulation_log(verbose, "Updated reference market price:", market_price)
         # Evaluate predictions after 10 simulation steps
         for record in pending_predictions[:]:
          if prediction_horizon_reached(record["prediction_time"], t, 10):
@@ -1436,14 +1439,13 @@ def run_avellaneda_stoikov_simulation(scenario, gamma=0.1, k=1.5, max_inventory=
 
           evaluated_predictions.append(record)
           pending_predictions.remove(record)
-         print("Net order flow:", net_order_flow)
-         print("Updated reference market price:", market_price)
+
 
         # Update market maker quotes
-        mm.step(book, current_time=t, terminal_time=100)
+        mm.step(book, current_time=t, terminal_time=100, verbose=verbose)
 
         # Current market state
-        
+
         external_bid = book.best_bid_excluding("MM")
         external_ask = book.best_ask_excluding("MM")
 
@@ -1469,32 +1471,31 @@ def run_avellaneda_stoikov_simulation(scenario, gamma=0.1, k=1.5, max_inventory=
     "total_pnl": total_pnl, "reference_price": market_price,
 })
 
-        print("External Mid:", mid)
-        print("Realized P&L:", mm.realized_pnl)
-        print("Unrealized P&L:", unrealized)
-        print("Total P&L:", total_pnl)
+        simulation_log(verbose, "External Mid:", mid)
+        simulation_log(verbose, "Realized P&L:", mm.realized_pnl)
+        simulation_log(verbose, "Unrealized P&L:", unrealized)
+        simulation_log(verbose, "Total P&L:", total_pnl)
 
 
-        print("Best bid:", book.best_bid())
-        print("Best ask:", book.best_ask())
-        print("Inventory:", mm.inventory)
-        print("Cash:", mm.cash)
-        print("Realized P&L:", mm.realized_pnl)
-        print("Unrealized P&L:", mm.unrealized_pnl(mark_price))
+        simulation_log(verbose, "Best bid:", book.best_bid())
+        simulation_log(verbose, "Best ask:", book.best_ask())
+        simulation_log(verbose, "Inventory:", mm.inventory)
+        simulation_log(verbose, "Cash:", mm.cash)
+        simulation_log(verbose, "Realized P&L:", mm.realized_pnl)
+        simulation_log(verbose, "Unrealized P&L:", mm.unrealized_pnl(mark_price))
 
 
-    print("\n========== SIMULATION SUMMARY ==========")
+    simulation_log(verbose, "\n========== SIMULATION SUMMARY ==========")
 
-    print("Final P&L:", history[-1]["total_pnl"])
-    print("Maximum inventory:", max(abs(x["inventory"]) for x in history))
-    print("Minimum P&L:", min(x["total_pnl"] for x in history))
-    print("Maximum P&L:", max(x["total_pnl"] for x in history))
-    
+    simulation_log(verbose, "Final P&L:", history[-1]["total_pnl"])
+    simulation_log(verbose, "Maximum inventory:", max(abs(x["inventory"]) for x in history))
+    simulation_log(verbose, "Minimum P&L:", min(x["total_pnl"] for x in history))
+    simulation_log(verbose, "Maximum P&L:", max(x["total_pnl"] for x in history))
 
-    print("\n========== PRICE AND INVENTORY HISTORY ==========")
+    simulation_log(verbose, "\n========== PRICE AND INVENTORY HISTORY ==========")
 
     for row in history:
-     print(
+     simulation_log(verbose,
         "Time:", row["time"],
         "Price:", row["reference_price"],
         "Inventory:", row["inventory"],
@@ -1505,13 +1506,13 @@ def run_avellaneda_stoikov_simulation(scenario, gamma=0.1, k=1.5, max_inventory=
     pnl_values = [row["total_pnl"] for row in history]
     peak = pnl_values[0]
     max_drawdown = 0
-  
+
     for pnl in pnl_values:
        peak = max(peak, pnl)
        drawdown = peak - pnl
        max_drawdown = max(max_drawdown, drawdown)
-  
-    print("Maximum P&L Drawdown:", round(max_drawdown, 2))
+
+    simulation_log(verbose, "Maximum P&L Drawdown:", round(max_drawdown, 2))
 
     # Plot reference market price
     if plot:
@@ -1537,7 +1538,7 @@ def run_avellaneda_stoikov_simulation(scenario, gamma=0.1, k=1.5, max_inventory=
      plt.show()
 
     # Plot market maker total P&L
-   
+
 
      plt.figure(figsize=(12, 5))
      plt.plot(times, pnl_values)

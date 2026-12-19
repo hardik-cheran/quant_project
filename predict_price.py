@@ -1,7 +1,8 @@
 
 import joblib
 import pandas as pd
-
+import numpy as np
+from pathlib import Path
 from OrderBook import OrderBook
 
 
@@ -9,7 +10,14 @@ from OrderBook import OrderBook
 # LOAD TRAINED MODEL
 # ============================================================
 
-saved = joblib.load("price_direction_model.pkl")
+MODEL_PATH = Path(__file__).resolve().parent / "price_direction_model.pkl"
+
+if not MODEL_PATH.is_file():
+    raise FileNotFoundError(
+        f"Trained model not found at: {MODEL_PATH}"
+    )
+
+saved = joblib.load(MODEL_PATH)
 
 model = saved["model"]
 FEATURES = saved["features"]
@@ -72,10 +80,10 @@ def extract_live_features(book, previous_net_order_flow=0, exclude_trader=None):
             float(book.get_order_book_imbalance(exclude_trader=exclude_trader)),
 
         "bid_depth_5_log":
-            __import__("numpy").log1p(bid_quantity),
+            np.log1p(bid_quantity),
 
         "ask_depth_5_log":
-            __import__("numpy").log1p(ask_quantity),
+            np.log1p(ask_quantity),
 
         "depth_imbalance": depth_imbalance,
 
@@ -109,13 +117,13 @@ def predict_price_direction(book, previous_net_order_flow=0, exclude_trader=None
     probabilities = model.predict_proba(X)[0]
 
     class_probabilities = dict(
-        zip(model.classes_, probabilities)
-    )
+    zip(model.classes_, probabilities)
+)
 
     probability_down = class_probabilities.get(0, 0.0)
     probability_up = class_probabilities.get(1, 0.0)
 
-    prediction = int(model.predict(X)[0])
+    prediction = int(model.classes_[np.argmax(probabilities)])
 
     direction = "UP" if prediction == 1 else "DOWN"
 

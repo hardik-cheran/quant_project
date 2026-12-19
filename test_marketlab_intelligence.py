@@ -2,8 +2,14 @@ import contextlib
 import io
 import numpy as np
 import torch
+import pandas as pd
 
-from marketlab_data_engine import FEATURE_COLUMNS, HORIZONS, generate_episode
+from marketlab_data_engine import (
+    FEATURE_COLUMNS,
+    HORIZONS,
+    generate_episode,
+    add_future_labels
+)
 from marketlab_transformer import MarketLabTransformer
 from OrderBook import prediction_horizon_reached
 
@@ -54,3 +60,45 @@ def test_transformer_output_shapes():
     for h in HORIZONS:
         assert out["direction"][str(h)].shape == (4, 3)
         assert out["returns"][str(h)].shape == (4,)
+
+
+def test_handcrafted_direction_labels():
+    for horizon in HORIZONS:
+        for future_price, expected_direction in [
+            (102.0, 2),  # UP
+            (98.0, 0),   # DOWN
+            (100.0, 1)   # FLAT
+        ]:
+            prices = [100.0] + [100.0] * 20
+            prices[horizon] = future_price
+
+            frame = pd.DataFrame({
+                "time_step": [1],
+                "realized_volatility_10": [0.0]
+            })
+
+            result = add_future_labels(frame, prices)
+
+            assert result.loc[0, f"direction_{horizon}"] == expected_direction
+
+            expected_return = future_price / 100.0 - 1.0
+
+            assert np.isclose(
+                result.loc[0, f"future_return_{horizon}"],
+                expected_return
+            )
+
+
+def test_future_labels_are_nan_at_episode_boundary():
+    prices = [100.0] * 25
+
+    frame = pd.DataFrame({
+        "time_step": [25],
+        "realized_volatility_10": [0.0]
+    })
+
+    result = add_future_labels(frame, prices)
+
+    for horizon in HORIZONS:
+        assert np.isnan(result.loc[0, f"future_return_{horizon}"])
+        assert np.isnan(result.loc[0, f"direction_{horizon}"])

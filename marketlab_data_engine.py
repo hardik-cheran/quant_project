@@ -153,6 +153,44 @@ def _make_event(rng: random.Random, regime: dict, t: int,
         "action": rng.choice(["MARKET_BUY", "MARKET_SELL", "LIMIT_BUY", "LIMIT_SELL"]),
     }
 
+def add_future_labels(df, prices):
+    for horizon in HORIZONS:
+        returns, directions = [], []
+
+        for row in df.itertuples():
+            future_idx = int(row.time_step) - 1 + horizon
+
+            if future_idx >= len(prices):
+                returns.append(np.nan)
+                directions.append(np.nan)
+                continue
+
+            base = prices[int(row.time_step) - 1]
+            future = prices[future_idx]
+
+            ret = future / base - 1.0 if base > 0 else np.nan
+            returns.append(ret)
+
+            tick_deadband = TICK_SIZE / max(base, 1e-12)
+            volatility = max(float(row.realized_volatility_10), 0.0)
+
+            volatility_deadband = (
+                LABEL_VOLATILITY_MULTIPLIER
+                * volatility
+                * math.sqrt(horizon)
+            )
+
+            deadband = max(tick_deadband, volatility_deadband)
+
+            directions.append(
+                0 if ret < -deadband
+                else (2 if ret > deadband else 1)
+            )
+
+        df[f"future_return_{horizon}"] = returns
+        df[f"direction_{horizon}"] = directions
+
+    return df
 
 def generate_episode(seed: int, steps: int = 256,
                      regime_name: Optional[str] = None) -> pd.DataFrame:
@@ -252,37 +290,8 @@ def generate_episode(seed: int, steps: int = 256,
     df = pd.DataFrame(records)
     if df.empty:
         return df
-    # Label future movement from the price known at the observation time.
-    for horizon in HORIZONS:
-        returns, directions = [], []
-        for row in df.itertuples():
-            future_idx = int(row.time_step) - 1 + horizon
-            if future_idx >= len(prices):
-                returns.append(np.nan)
-                directions.append(np.nan)
-                continue
-            base = prices[int(row.time_step) - 1]
-            future = prices[future_idx]
-            ret = future / base - 1.0 if base > 0 else np.nan
-            returns.append(ret)
-            # Three classes: DOWN=0, FLAT=1, UP=2.
-            tick_deadband = TICK_SIZE / max(base, 1e-12)
-            volatility = max(float(row.realized_volatility_10), 0.0)
-
-            volatility_deadband = (
-                LABEL_VOLATILITY_MULTIPLIER
-                * volatility
-                * math.sqrt(horizon)
-            )
-
-            deadband = max(tick_deadband, volatility_deadband)
-
-            directions.append(
-                0 if ret < -deadband
-                else (2 if ret > deadband else 1)
-            )
-        df[f"future_return_{horizon}"] = returns
-        df[f"direction_{horizon}"] = directions
+    # Generate future-return and direction labels.
+    df = add_future_labels(df, prices)
     return df
 
 
