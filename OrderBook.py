@@ -1165,12 +1165,7 @@ def run_fixed_spread_simulation(scenario, plot = True, verbose = False):
 
     # Initialize simulation variables
     history = []
-    # Price prediction tracking
-    from predict_price import predict_price_direction
-    previous_net_order_flow = 0
-    pending_predictions = []
-    evaluated_predictions = []
-    predictions_by_time = {}
+    # Simulation State
     external_bid_id = None
     external_ask_id = None
 
@@ -1229,7 +1224,6 @@ def run_fixed_spread_simulation(scenario, plot = True, verbose = False):
     ]
 
      net_order_flow = calculate_net_order_flow(reports)
-     previous_net_order_flow = net_order_flow
 
      market_price = update_market_price(
         market_price, net_order_flow, noise=event["market_noise"]
